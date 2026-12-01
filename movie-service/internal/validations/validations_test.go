@@ -254,3 +254,13 @@ func TestValidateAddShowtimeRequestAcceptsPositivePrice(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateAddShowtimeRequestRejectsMissingStartTime(t *testing.T) {
+	req := models.AddShowtimeRequest{
+		AuditoriumID: uuid.New(),
+		PriceCents:   100,
+	}
+	if err := ValidateAddShowtimeRequest(req); err == nil {
+		t.Fatal("expected validation error for missing start time")
+	}
+}
