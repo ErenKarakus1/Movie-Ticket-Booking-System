@@ -232,3 +232,25 @@ func TestValidateCreateAuditoriumRequestAcceptsNameWithSurroundingWhitespace(t *
 		t.Fatalf("expected normalized auditorium name to be accepted, got error: %v", err)
 	}
 }
+
+func TestValidateAddShowtimeRequestAcceptsPositivePrice(t *testing.T) {
+	tests := []struct {
+		name  string
+		price int
+	}{
+		{name: "one cent", price: 1},
+		{name: "typical price", price: 1250},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := models.AddShowtimeRequest{
+				AuditoriumID: uuid.New(),
+				StartsAt:     time.Now().Add(time.Hour),
+				PriceCents:   tt.price,
+			}
+			if err := ValidateAddShowtimeRequest(req); err != nil {
+				t.Fatalf("expected price %d to be accepted, got error: %v", tt.price, err)
+			}
+		})
+	}
+}
