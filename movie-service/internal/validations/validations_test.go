@@ -264,3 +264,23 @@ func TestValidateAddShowtimeRequestRejectsMissingStartTime(t *testing.T) {
 		t.Fatal("expected validation error for missing start time")
 	}
 }
+
+func TestValidateCreateAuditoriumRequestCountsCharactersNotBytes(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   string
+		wantErr bool
+	}{
+		{name: "minimum length multibyte", value: strings.Repeat("ş", 3)},
+		{name: "maximum length multibyte", value: strings.Repeat("ş", 64)},
+		{name: "above maximum multibyte", value: strings.Repeat("ş", 65), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateCreateAuditoriumRequest(models.CreateAuditoriumRequest{Name: tt.value})
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ValidateCreateAuditoriumRequest() error = %v, wantErr %t", err, tt.wantErr)
+			}
+		})
+	}
+}
