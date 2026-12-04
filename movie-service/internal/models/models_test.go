@@ -29,3 +29,26 @@ func TestRequestNormalization(t *testing.T) {
 		}
 	})
 }
+
+func TestCreateAuditoriumRequestNormalizeTrimsName(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "surrounding spaces", input: "  Cinema Hall  ", want: "Cinema Hall"},
+		{name: "tabs and newlines", input: "\t\nCinema Hall\n\t", want: "Cinema Hall"},
+		{name: "inner spaces kept", input: " Cinema  Hall ", want: "Cinema  Hall"},
+		{name: "already clean", input: "Cinema Hall", want: "Cinema Hall"},
+		{name: "whitespace only", input: "   ", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := CreateAuditoriumRequest{Name: tt.input}
+			req.Normalize()
+			if req.Name != tt.want {
+				t.Fatalf("Normalize() name = %q, want %q", req.Name, tt.want)
+			}
+		})
+	}
+}
