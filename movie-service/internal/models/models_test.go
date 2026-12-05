@@ -52,3 +52,16 @@ func TestCreateAuditoriumRequestNormalizeTrimsName(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeCreateSeatsRequestNormalizesLabels(t *testing.T) {
+	got := NormalizeCreateSeatsRequest([]CreateSeatRequest{
+		{RowLabel: "  a ", SeatNumber: 1},
+		{RowLabel: " b  ", SeatNumber: 2},
+	})
+	if len(got) != 2 {
+		t.Fatalf("len(got) = %d, want 2", len(got))
+	}
+	if got[0].RowLabel != "A" || got[1].RowLabel != "B" {
+		t.Fatalf("normalized labels = %q and %q, want A and B", got[0].RowLabel, got[1].RowLabel)
+	}
+}
