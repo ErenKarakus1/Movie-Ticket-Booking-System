@@ -250,7 +250,7 @@ function App() {
 
         <section className="how-section section-wrap" id="how-it-works"><div className="how-heading"><div className="eyebrow"><span className="eyebrow-line" /> EASY AS ONE, TWO, THREE</div><h2>Make a night <em>of it.</em></h2></div><div className="steps"><article><span>01</span><h3>Find your film</h3><p>Browse what’s showing and find the story you want to see.</p></article><article><span>02</span><h3>Pick your seats</h3><p>Choose your spots. We’ll hold them while you confirm.</p></article><article><span>03</span><h3>Enjoy the show</h3><p>Your booking is saved. All that’s left is the popcorn.</p></article></div></section>
       </main>
-      <footer className="footer"><a className="brand" href="#top"><span className="brand-mark">R</span><span>reelhouse<span className="brand-period">.</span></span></a><span>Made for nights worth remembering.</span><span>© {new Date().getFullYear()} REELHOUSE CINEMA</span></footer>
+      <footer className="footer"><a className="brand" href="#top"><span className="brand-mark">R</span><span>reelhouse<span className="brand-period">.</span></span></a><span>Made for nights worth remembering.</span><a className="staff-link" href="/admin">Staff portal ↗</a><span>© {new Date().getFullYear()} REELHOUSE CINEMA</span></footer>
       {authOpen && <AuthDialog mode={authMode} setMode={setAuthMode} onClose={() => setAuthOpen(false)} onAuthenticated={handleAuthenticated} />}
     </div>
   )
