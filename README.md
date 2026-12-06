@@ -5,8 +5,11 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-DC382D?style=for-the-badge&logo=redis&logoColor=white)
 ![JWT](https://img.shields.io/badge/JWT-000000?style=for-the-badge&logo=jsonwebtokens&logoColor=white)
+![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 
-A movie ticket booking backend built with independent Go microservices behind a single API gateway. Users can browse movies and showtimes, temporarily hold seats, and confirm bookings. Administrators can manage movies, auditoriums, showtimes, and auditorium seats, then check tickets in at the theater.
+A movie ticket booking system with a React and TypeScript frontend and independent Go microservices behind a single API gateway. Users can browse movies and showtimes, temporarily hold seats, and confirm bookings. Administrators can manage movies, auditoriums, showtimes, and auditorium seats, then check tickets in at the theater.
 
 ## Architecture
 
@@ -17,12 +20,13 @@ flowchart LR
     Auth[Auth Service]
     Movie[Movie Service]
     Ticket[Ticket Service]
-    AuthDB[(PostgreSQL<br/>Auth tables)]
-    MovieDB[(PostgreSQL<br/>Movie tables)]
-    TicketDB[(PostgreSQL<br/>Booking tables)]
-    Redis[(Redis<br/>Temporary seat holds)]
+    AuthDB[(Auth PostgreSQL database)]
+    MovieDB[(Movie PostgreSQL database)]
+    TicketDB[(Ticket PostgreSQL database)]
+    Redis[(Redis<br/>Seat holds, rate limits, and Pub/Sub)]
 
     Client -->|REST + JWT| Gateway
+    Client <-->|WebSocket| Gateway
     Gateway --> Auth
     Gateway --> Movie
     Gateway --> Ticket
@@ -31,10 +35,12 @@ flowchart LR
     Movie --> MovieDB
     Ticket --> TicketDB
     Ticket -->|Showtime and seat lookups| Movie
-    Ticket --> Redis
+    Ticket <-->|Holds and seat notifications| Redis
 ```
 
-The gateway validates JWTs on protected routes and forwards the authenticated user ID and role to downstream services. The ticket service calls the movie service to verify showtimes, seats, and prices, and combines booking and hold data to report seat availability.
+The gateway validates JWTs on protected routes and forwards the authenticated user ID and role to downstream services. The ticket service calls the movie service to verify showtimes, seats, and prices, and combines booking and hold data to report seat availability. Redis Pub/Sub sends live seat-change notifications to connected WebSocket clients. The frontend reconnects after a disconnect and refreshes seats through REST while disconnected; Pub/Sub messages sent during a disconnect are not replayed.
+
+Docker Compose runs one PostgreSQL server with a separate database for each service: `auth_service`, `movie_service`, and `ticket_service`. Each service owns and migrates its own data. They can later be moved to separate PostgreSQL servers without changing the service code, by changing their individual `DATABASE_URL` values.
 
 ## Booking Flow
 
@@ -70,7 +76,13 @@ sequenceDiagram
     Ticket-->>Admin: Redemption result
 ```
 
-Seat holds expire after up to five minutes, capped at the showtime start. Redis Lua scripts reserve and release a batch atomically. PostgreSQL stores confirmed bookings and enforces uniqueness for `(showtime_id, seat_id)` pairs.
+Seat holds expire after up to five minutes, capped at the showtime start. Redis Lua scripts reserve and release a batch atomically. PostgreSQL stores confirmed bookings and enforces uniqueness for `(showtime_id, seat_id)` pairs. A booking starts with `not_checked`; successful admin redemption changes it to `checked`, and a second redemption is rejected.
+
+## Frontend
+
+The React and TypeScript application is served by Nginx in Docker Compose. Open `http://localhost:3000` for the customer experience or `http://localhost:3000/admin` for the staff dashboard. The customer interface supports account registration and login, movie and showtime browsing, live seat selection, seat holds, booking confirmation, booking history, and a QR code containing the booking ID. Staff can sign in with an admin account, manage movies, auditoriums, seats, and showtimes, and scan or enter a booking ID to check in a ticket.
+
+The frontend sends REST requests to `/api` and opens the seats WebSocket through the same Nginx path. If live updates disconnect, it retries the WebSocket with backoff. It also refreshes the seat snapshot through REST every 15 seconds, including while the socket is connected. Redis Pub/Sub does not replay notifications published while a client was disconnected.
 
 ## Project Structure
 
@@ -79,20 +91,24 @@ Each service has its own Go module, configuration, handlers, and database access
 ```text
 movie-ticket-booking-system/
 |-- api-gateway/
+|   |-- Dockerfile
 |   |-- cmd/server/
 |   |-- internal/
 |   `-- .env.example
 |-- auth-service/
+|   |-- Dockerfile
 |   |-- cmd/server/
 |   |-- internal/
 |   |-- migrations/
 |   `-- .env.example
 |-- movie-service/
+|   |-- Dockerfile
 |   |-- cmd/server/
 |   |-- internal/
 |   |-- migrations/
 |   `-- .env.example
 |-- ticket-service/
+|   |-- Dockerfile
 |   |-- cmd/server/
 |   |-- internal/
 |   |-- migrations/
@@ -101,6 +117,10 @@ movie-ticket-booking-system/
 |   `-- e2e/
 |       |-- booking_test.go
 |       `-- go.mod
+|-- frontend/
+|   |-- Dockerfile
+|   `-- nginx.conf
+|-- compose.yaml
 |-- LICENSE
 `-- README.md
 ```
@@ -109,10 +129,13 @@ movie-ticket-booking-system/
 
 | Service | Port | Responsibility |
 | --- | ---: | --- |
-| `api-gateway` | `8080` | Client entry point, JWT validation, routing, and rate limiting |
-| `auth-service` | `8081` | Registration, login, password hashing, and JWT creation |
-| `movie-service` | `8082` | Movies, auditoriums, showtimes, and seats |
-| `ticket-service` | `8083` | Seat holds, booking confirmation, lookup, and admin ticket redemption |
+| `api-gateway` | `8080` (container; host in manual setup) | Client entry point, JWT validation, routing, and rate limiting |
+| `auth-service` | `8081` (container) | Registration, login, password hashing, and JWT creation |
+| `movie-service` | `8082` (container) | Movies, auditoriums, showtimes, and seats |
+| `ticket-service` | `8083` (container) | Seat availability, WebSocket updates, holds, booking confirmation, lookup, and ticket redemption |
+| `frontend` | `3000` (host) | React web application |
+| PostgreSQL | `5433` (host) | Three service-owned databases on one server; container listens on `5432` |
+| Redis | `6380` (host) | Seat holds, rate limiting, and Pub/Sub; container listens on `6379` |
 
 ## Services
 
@@ -139,11 +162,11 @@ Responsible for:
 
 Responsible for:
 
-* Temporary multi-seat holds in Redis
+* Temporary multi-seat holds in Redis (up to five minutes, limited by showtime start)
 * Hold ownership and expiry checks
 * Seat availability status (`available`, `held`, or `booked`)
 * Booking confirmation in a PostgreSQL transaction
-* Booking and booked-seat lookup
+* User-owned booking and booked-seat lookup
 * Admin-only ticket check-in, with booking status changing from `not_checked` to `checked`
 * Per-seat price snapshots at confirmation time
 
@@ -181,6 +204,7 @@ Responsible for:
 * REST APIs
 * API gateway and independent service modules
 * Synchronous HTTP calls from ticket service to movie service
+* Redis Pub/Sub notifications for seat changes over WebSockets
 
 ## Authentication
 
@@ -210,47 +234,70 @@ Newly registered accounts have the `user` role. There is no public admin-registr
 
 ### 1. Prerequisites
 
-* Go 1.26 or later
-* PostgreSQL
-* Redis
+* Docker Desktop or Docker Engine with the Compose plugin
 
-### 2. Create a fresh PostgreSQL database and apply migrations
+### 2. Start the full application with Docker Compose
 
-The example environment files point to a local database named `database`. Create that database or update each service's `DATABASE_URL` to use an existing one. Apply the migrations in order:
+From the repository root, build and start the frontend, gateway, services, PostgreSQL, and Redis:
 
 ```bash
-psql "$DATABASE_URL" -f auth-service/migrations/001_init.sql
-
-psql "$DATABASE_URL" -f movie-service/migrations/001_init.sql
-psql "$DATABASE_URL" -f movie-service/migrations/002_create_showtimes_and_auditoriums.sql
-psql "$DATABASE_URL" -f movie-service/migrations/003_seats.sql
-
-psql "$DATABASE_URL" -f ticket-service/migrations/001_init.sql
+docker compose up --build
 ```
 
-For a simple local setup, the same database URL can be used by all three services. Their migrations create separate tables. You can point the services at separate databases by setting each `DATABASE_URL` independently.
+On the first start, Compose waits for PostgreSQL, creates the three service databases, applies each service's migrations to its own database, and then starts the backend services. Open the frontend at `http://localhost:3000`; its Nginx server forwards `/api/...` requests and WebSocket connections to the gateway over Docker's internal network. The gateway is also available at `http://localhost:8080`. PostgreSQL and Redis are mapped to host ports `5433` and `6380`; their containers use ports `5432` and `6379` internally.
 
-### 3. Configure environment variables
+The default database credentials and JWT secret in `compose.yaml` are for local development only. Override `POSTGRES_USER`, `POSTGRES_PASSWORD`, `AUTH_DB_NAME`, `MOVIE_DB_NAME`, `TICKET_DB_NAME`, `AUTH_DB_PASSWORD`, `MOVIE_DB_PASSWORD`, `TICKET_DB_PASSWORD`, and `JWT_SECRET` in the shell or a root `.env` file before using a non-disposable environment. Keep the JWT secret identical for auth service and gateway. Each service uses its own PostgreSQL role and owns its service database; the other application databases revoke public connections. The `POSTGRES_USER` account is used by the migration job. Compose stores all three databases in a named PostgreSQL volume; `docker compose down` keeps it, while `docker compose down -v` removes it.
+
+If you previously ran the stack with one shared database, Compose does not copy its existing rows into the new service databases. Back up or migrate any data you need before switching. For disposable local data only, `docker compose down -v` removes the old volume so the next start initializes a clean set of service databases.
+
+To provision an administrator in the default local Compose database, register a user, then update their role and log in again to receive an admin token:
+
+```bash
+docker compose exec postgres psql -U postgres -d auth_service \
+  -c "UPDATE users SET role = 'admin' WHERE email = 'admin@example.com';"
+```
+
+### 3. Run services manually (optional)
+
+For local development without containers, install Go 1.26 or later, PostgreSQL, and Redis, then follow these steps.
+
+#### Create three service databases and apply migrations
+
+Create one database per service (for example, `auth_service`, `movie_service`, and `ticket_service`) and set each service's `DATABASE_URL` to its own database. Apply each service's migrations to its database:
+
+```bash
+psql "$AUTH_DATABASE_URL" -f auth-service/migrations/001_init.sql
+
+psql "$MOVIE_DATABASE_URL" -f movie-service/migrations/001_init.sql
+psql "$MOVIE_DATABASE_URL" -f movie-service/migrations/002_create_showtimes_and_auditoriums.sql
+psql "$MOVIE_DATABASE_URL" -f movie-service/migrations/003_seats.sql
+
+psql "$TICKET_DATABASE_URL" -f ticket-service/migrations/001_init.sql
+```
+
+Each service's `.env.example` provides a `DATABASE_URL` variable; configure it with the appropriate service database URL. For quick experiments, all three services can still point to one shared database, but the default Compose setup keeps their databases separate.
+
+#### Configure environment variables
 
 Copy each `.env.example` to `.env` in the corresponding service directory, then replace the placeholders. Each service loads `.env` from its current working directory.
 
 **`auth-service/.env`**
 
 ```dotenv
-DATABASE_URL=postgres://user:password@127.0.0.1:5432/database?sslmode=disable
+DATABASE_URL=postgres://user:password@127.0.0.1:5432/auth_service?sslmode=disable
 JWT_SECRET=<long-random-secret>
 ```
 
 **`movie-service/.env`**
 
 ```dotenv
-DATABASE_URL=postgres://user:password@127.0.0.1:5432/database?sslmode=disable
+DATABASE_URL=postgres://user:password@127.0.0.1:5432/movie_service?sslmode=disable
 ```
 
 **`ticket-service/.env`**
 
 ```dotenv
-DATABASE_URL=postgres://user:password@127.0.0.1:5432/database?sslmode=disable
+DATABASE_URL=postgres://user:password@127.0.0.1:5432/ticket_service?sslmode=disable
 REDIS_URL=redis://127.0.0.1:6379/0
 MOVIE_SERVICE_URL=http://127.0.0.1:8082
 ```
@@ -263,7 +310,7 @@ JWT_SECRET=<same-long-random-secret-as-auth-service>
 
 The `JWT_SECRET` value must match in auth service and API gateway. `.env` files are ignored by Git; do not commit real credentials.
 
-### 4. Start the services
+#### Start the backend services
 
 Run each command from the repository root in a separate terminal. PostgreSQL and Redis should already be running.
 
@@ -283,9 +330,19 @@ cd ticket-service && go run ./cmd/server
 cd api-gateway && go run ./cmd/server
 ```
 
-The API gateway listens at `http://localhost:8080`. Its upstream service URLs are currently configured in `api-gateway/cmd/server/main.go` for local development.
+The API gateway listens at `http://localhost:8080`. Upstream service URLs and Redis URL can be configured with `AUTH_SERVICE_URL`, `MOVIE_SERVICE_URL`, `TICKET_SERVICE_URL`, and `REDIS_URL`; they default to localhost for manual development.
 
-### 5. Provision an administrator for local development
+To run the frontend manually, install Node.js 22 or later, then run:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Vite serves the frontend on its development port and proxies `/api` requests to `http://localhost:8080`. Visit `/` for the customer interface or `/admin` for the staff dashboard.
+
+#### Provision an administrator for local development
 
 Register a user through `/auth/register`, then update that account's role in the auth database and log in again to receive a token with the admin role:
 
@@ -297,7 +354,7 @@ Do not expose direct role updates as a public API.
 
 ## API Endpoints
 
-All client requests should go through `http://localhost:8080`.
+In Docker Compose, use the frontend origin `http://localhost:3000`; it proxies API calls under `/api` to the gateway, which is also available directly at `http://localhost:8080`. The gateway routes below are shown without the frontend proxy prefix. When running services manually, call the gateway at `http://localhost:8080`.
 
 ### Public endpoints
 
@@ -310,6 +367,7 @@ All client requests should go through `http://localhost:8080`.
 | `GET` | `/movies/:id/showtimes` | List a movie's showtimes |
 | `GET` | `/showtimes/:id` | Get showtime details |
 | `GET` | `/showtimes/:id/seats` | List showtime seats with availability status |
+| `GET` (WebSocket upgrade) | `/showtimes/:id/seats/ws` | Receive seat-change notifications |
 | `GET` | `/auditoriums` | List auditoriums |
 
 ### Protected admin endpoints
@@ -333,6 +391,18 @@ All client requests should go through `http://localhost:8080`.
 | `GET` | `/bookings/:id` | Get one of the authenticated user's bookings |
 | `GET` | `/users/me/bookings` | List the authenticated user's bookings |
 
+Movie creation and update requests use `release_date` in `YYYY-MM-DD` format. Showtime creation uses an RFC 3339 `starts_at` timestamp and an integer `price_cents`; the service calculates `ends_at` from the movie duration and rejects auditorium schedule conflicts. For example:
+
+```json
+{
+  "auditorium_id": "<auditorium-uuid>",
+  "starts_at": "2026-12-20T18:30:00Z",
+  "price_cents": 25000
+}
+```
+
+The ticket price above represents 250.00 TRY. Seat creation accepts a JSON array of `{ "row_label": "A", "seat_number": 1 }` objects. New seats are created as a batch; duplicate seat positions cause the request to fail.
+
 Create a hold by sending seat IDs in the request body:
 
 ```json
@@ -341,9 +411,20 @@ Create a hold by sending seat IDs in the request body:
 }
 ```
 
-The response includes a `hold_id` and `expires_at`. Pass the `hold_id` to the confirm or release endpoint. After confirmation, an administrator can check in the booking once through `POST /bookings/:id/redeem`.
+The hold response contains `hold_id`, `showtime_id`, `seat_ids`, and `expires_at`. A hold lasts up to five minutes, but expires at the showtime start if sooner. The whole requested batch is held atomically: if any seat is unavailable, the batch fails with a conflict. Pass `hold_id` to the confirm or release endpoint. A successful confirmation returns the booking, including its booking ID and initial `not_checked` status. After confirmation, an administrator can check in the booking once through `POST /bookings/:id/redeem`; success returns `204 No Content`, while a repeat check-in returns `409 Conflict`.
 
-The showtime seats endpoint is public. Each seat includes a `status`: `available`, `held` (temporarily reserved in Redis), or `booked` (confirmed in PostgreSQL).
+The booking lookup response includes its booking ID, showtime ID, check-in status, creation time, and seats with their stored per-seat prices. The booking ID is also the value encoded in the customer's ticket QR code.
+
+The showtime seats REST and WebSocket endpoints are public. Each seat in the REST snapshot includes a `status`: `available`, `held` (temporarily reserved in Redis), or `booked` (confirmed in PostgreSQL). The WebSocket sends an initial `seats_changed` event after connecting and another event when seat updates arrive. The event includes the showtime ID, for example:
+
+```json
+{
+  "type": "seats_changed",
+  "showtime_id": "<showtime-uuid>"
+}
+```
+
+The event is a notification, not the full seat map; clients should fetch the REST snapshot to get the current state. If a client disconnects, the frontend reconnects with backoff and continues polling the REST endpoint every 15 seconds. Redis Pub/Sub is transient and missed events are not replayed.
 
 ## Seat Hold Lifecycle
 
@@ -359,10 +440,21 @@ stateDiagram-v2
 
 ## Build
 
-Each service is a separate Go module. From a service directory, build it with:
+Each backend service is a separate Go module. From the repository root, build each service with:
 
 ```bash
-go build ./...
+go -C auth-service build ./...
+go -C movie-service build ./...
+go -C ticket-service build ./...
+go -C api-gateway build ./...
+```
+
+Build the frontend separately:
+
+```bash
+cd frontend
+npm ci
+npm run build
 ```
 
 ## Tests
@@ -380,38 +472,50 @@ The unit tests cover registration and login validation, password hashing, JWT ge
 
 The opt-in end-to-end test creates temporary admin and user accounts, then creates a movie, auditorium, seat, and showtime through the gateway. It checks rejected registration and login requests, unauthenticated admin access, an invalid movie ID, and an overlapping showtime. It races two users to hold the same seat and verifies that exactly one succeeds, then checks the hold and booking confirmation. A second confirmation for that already-booked seat must return `409 Conflict`. The test also checks seat status and booking lookup, then verifies that users cannot redeem tickets, admins can redeem a booking once, repeated redemption is rejected, and the booking status changes from `not_checked` to `checked`.
 
-Start PostgreSQL, Redis, and all four services, then run the E2E test with a disposable PostgreSQL database that has all migrations applied:
+Start PostgreSQL, Redis, and all four Go services, then run the E2E test with disposable service databases that have their migrations applied. The test creates data through the gateway and cleans each service's records using a direct connection to its database. It also uses the configured Redis instance for seat holds. The example uses the default Compose database names and host ports:
 
 ```bash
 cd tests/e2e
 E2E_GATEWAY_URL=http://localhost:8080 \
-E2E_DATABASE_URL='postgres://user:password@127.0.0.1:5432/test_database?sslmode=disable' \
+E2E_AUTH_DATABASE_URL='postgres://auth_service:auth_dev_password@127.0.0.1:5433/auth_service?sslmode=disable' \
+E2E_MOVIE_DATABASE_URL='postgres://movie_service:movie_dev_password@127.0.0.1:5433/movie_service?sslmode=disable' \
+E2E_TICKET_DATABASE_URL='postgres://ticket_service:ticket_dev_password@127.0.0.1:5433/ticket_service?sslmode=disable' \
 go test -v
 ```
 
-The E2E test skips when these variables are missing. It creates temporary user accounts (promoting one directly in the test database), runs the booking flow, and removes created database records during cleanup. Use a dedicated test database: the cleanup connects directly to PostgreSQL and deletes the rows created by the test.
+The E2E test skips when the gateway URL or database URLs are missing. It creates temporary user accounts (promoting one directly in the auth database), runs the booking flow, and removes created records during cleanup. Use dedicated test databases: cleanup deletes the rows created by the test. For an older shared-database setup, `E2E_DATABASE_URL` can still be used as a fallback for all three connections.
+
+The commands above use Bash syntax. In PowerShell, set the environment variables before running the test:
+
+```powershell
+cd tests/e2e
+$env:E2E_GATEWAY_URL = "http://localhost:8080"
+$env:E2E_AUTH_DATABASE_URL = "postgres://auth_service:auth_dev_password@127.0.0.1:5433/auth_service?sslmode=disable"
+$env:E2E_MOVIE_DATABASE_URL = "postgres://movie_service:movie_dev_password@127.0.0.1:5433/movie_service?sslmode=disable"
+$env:E2E_TICKET_DATABASE_URL = "postgres://ticket_service:ticket_dev_password@127.0.0.1:5433/ticket_service?sslmode=disable"
+go test -v
+```
 
 ## Security Notes
 
 * Only the API gateway should be reachable by external clients.
 * Downstream services trust the `X-User-ID` and `X-User-Role` headers set by the gateway; they do not independently validate JWTs. Keep service ports private or restrict them to the internal network.
+* The frontend stores the login token in browser local storage. Use HTTPS in deployed environments and protect user devices and sessions accordingly.
 * Use a strong, private JWT secret and keep the auth service and gateway values synchronized.
-* The gateway's upstream URLs currently target `localhost`; update them for container or remote deployments.
+* Configure strong secrets and restrict database, Redis, and downstream service ports in deployed environments.
 * This project is under active development and has not had an independent security review.
 
 ## Future Improvements
 
-* Build a frontend for browsing movies and showtimes, selecting seats, and managing bookings.
 * Add payment processing with payment status tracking and refund handling.
 * Define a booking cancellation policy and implement cancellation for confirmed bookings.
 * Add pagination and filtering for movie, showtime, and booking lists.
-* Make service URLs configurable and add containerized deployment configuration.
 * Add health checks, metrics, and structured logs for service monitoring.
 * Expand automated coverage with repository tests and Redis concurrency tests.
 
 ## Current Scope
 
-The repository contains backend services and an API gateway. It does not currently include a frontend, payment integration, booking cancellation endpoint, or deployment manifests. Seat holds and booking confirmation are implemented; cancellations and payment flows can be added according to the desired booking policy.
+The repository contains a React frontend, backend services, an API gateway, and a Docker Compose setup for local development. Payment integration and a booking cancellation endpoint are not implemented. Seat holds, booking confirmation, and ticket check-in are implemented; payment and cancellation behavior can be added according to the desired booking policy.
 
 ## License
 

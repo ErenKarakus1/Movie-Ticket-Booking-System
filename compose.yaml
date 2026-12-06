@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_DB:-movie_ticket_booking}
+      POSTGRES_DB: ${AUTH_DB_NAME:-auth_service}
     ports:
       - "5433:5432"
     volumes:
@@ -37,21 +37,59 @@ services:
       PGPORT: 5432
       PGUSER: ${POSTGRES_USER:-postgres}
       PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      PGDATABASE: ${POSTGRES_DB:-movie_ticket_booking}
+      PGDATABASE: postgres
+      AUTH_DB_NAME: ${AUTH_DB_NAME:-auth_service}
+      MOVIE_DB_NAME: ${MOVIE_DB_NAME:-movie_service}
+      TICKET_DB_NAME: ${TICKET_DB_NAME:-ticket_service}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth_dev_password}
+      MOVIE_DB_PASSWORD: ${MOVIE_DB_PASSWORD:-movie_dev_password}
+      TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:-ticket_dev_password}
     volumes:
-      - ./auth-service/migrations/001_init.sql:/migrations/001_auth.sql:ro
-      - ./movie-service/migrations/001_init.sql:/migrations/002_movies.sql:ro
-      - ./movie-service/migrations/002_create_showtimes_and_auditoriums.sql:/migrations/003_showtimes_auditoriums.sql:ro
-      - ./movie-service/migrations/003_seats.sql:/migrations/004_seats.sql:ro
-      - ./ticket-service/migrations/001_init.sql:/migrations/005_tickets.sql:ro
+      - ./auth-service/migrations/001_init.sql:/migrations/auth.sql:ro
+      - ./movie-service/migrations/001_init.sql:/migrations/movies.sql:ro
+      - ./movie-service/migrations/002_create_showtimes_and_auditoriums.sql:/migrations/showtimes_and_auditoriums.sql:ro
+      - ./movie-service/migrations/003_seats.sql:/migrations/seats.sql:ro
+      - ./ticket-service/migrations/001_init.sql:/migrations/tickets.sql:ro
     entrypoint: ["/bin/sh", "-c"]
-    command: ["for file in /migrations/*.sql; do echo \"Applying $$file\"; psql -v ON_ERROR_STOP=1 -f \"$$file\" || exit $$?; done"]
+    command:
+      - |
+        set -eu
+        ensure_role() {
+          role="$$1"
+          password="$$2"
+          if psql -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$$role'" | grep -q 1; then
+            printf '%s\n' "ALTER ROLE $$role LOGIN PASSWORD :'role_password';" | psql -d postgres -v role_password="$$password"
+          else
+            printf '%s\n' "CREATE ROLE $$role LOGIN PASSWORD :'role_password';" | psql -d postgres -v role_password="$$password"
+          fi
+        }
+        ensure_database() {
+          db="$$1"
+          role="$$2"
+          if ! psql -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$$db'" | grep -q 1; then
+            createdb -O "$$role" "$$db"
+          fi
+          psql -d postgres -c "ALTER DATABASE \"$$db\" OWNER TO \"$$role\""
+          psql -d postgres -c "REVOKE CONNECT ON DATABASE \"$$db\" FROM PUBLIC"
+          psql -d postgres -c "GRANT CONNECT ON DATABASE \"$$db\" TO \"$$role\""
+        }
+        ensure_role auth_service "$$AUTH_DB_PASSWORD"
+        ensure_role movie_service "$$MOVIE_DB_PASSWORD"
+        ensure_role ticket_service "$$TICKET_DB_PASSWORD"
+        ensure_database "$$AUTH_DB_NAME" auth_service
+        ensure_database "$$MOVIE_DB_NAME" movie_service
+        ensure_database "$$TICKET_DB_NAME" ticket_service
+        PGPASSWORD="$$AUTH_DB_PASSWORD" psql -h postgres -U auth_service -d "$$AUTH_DB_NAME" -v ON_ERROR_STOP=1 -f /migrations/auth.sql
+        PGPASSWORD="$$MOVIE_DB_PASSWORD" psql -h postgres -U movie_service -d "$$MOVIE_DB_NAME" -v ON_ERROR_STOP=1 -f /migrations/movies.sql
+        PGPASSWORD="$$MOVIE_DB_PASSWORD" psql -h postgres -U movie_service -d "$$MOVIE_DB_NAME" -v ON_ERROR_STOP=1 -f /migrations/showtimes_and_auditoriums.sql
+        PGPASSWORD="$$MOVIE_DB_PASSWORD" psql -h postgres -U movie_service -d "$$MOVIE_DB_NAME" -v ON_ERROR_STOP=1 -f /migrations/seats.sql
+        PGPASSWORD="$$TICKET_DB_PASSWORD" psql -h postgres -U ticket_service -d "$$TICKET_DB_NAME" -v ON_ERROR_STOP=1 -f /migrations/tickets.sql
     restart: "no"
 
   auth-service:
     build: ./auth-service
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-movie_ticket_booking}?sslmode=disable
+      DATABASE_URL: postgres://auth_service:${AUTH_DB_PASSWORD:-auth_dev_password}@postgres:5432/${AUTH_DB_NAME:-auth_service}?sslmode=disable
       JWT_SECRET: ${JWT_SECRET:-development-only-change-this-secret}
     depends_on:
       postgres:
@@ -62,7 +100,7 @@ services:
   movie-service:
     build: ./movie-service
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-movie_ticket_booking}?sslmode=disable
+      DATABASE_URL: postgres://movie_service:${MOVIE_DB_PASSWORD:-movie_dev_password}@postgres:5432/${MOVIE_DB_NAME:-movie_service}?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy
@@ -72,7 +110,7 @@ services:
   ticket-service:
     build: ./ticket-service
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-movie_ticket_booking}?sslmode=disable
+      DATABASE_URL: postgres://ticket_service:${TICKET_DB_PASSWORD:-ticket_dev_password}@postgres:5432/${TICKET_DB_NAME:-ticket_service}?sslmode=disable
       REDIS_URL: redis://redis:6379/0
       MOVIE_SERVICE_URL: http://movie-service:8082
     depends_on:
@@ -87,6 +125,8 @@ services:
 
   api-gateway:
     build: ./api-gateway
+    ports:
+      - "8080:8080"
     environment:
       JWT_SECRET: ${JWT_SECRET:-development-only-change-this-secret}
       AUTH_SERVICE_URL: http://auth-service:8081

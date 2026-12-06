@@ -20,18 +20,35 @@ type response struct {
 	body   []byte
 }
 
+func firstNonEmpty(value, fallback string) string {
+	if value != "" {
+		return value
+	}
+	return fallback
+}
+
 func TestBookingFlowAndRejectedRequests(t *testing.T) {
 	baseURL := strings.TrimRight(os.Getenv("E2E_GATEWAY_URL"), "/")
-	databaseURL := os.Getenv("E2E_DATABASE_URL")
-	if baseURL == "" || databaseURL == "" {
-		t.Skip("set E2E_GATEWAY_URL and E2E_DATABASE_URL to run the integration test")
+	sharedDatabaseURL := os.Getenv("E2E_DATABASE_URL")
+	authDatabaseURL := firstNonEmpty(os.Getenv("E2E_AUTH_DATABASE_URL"), sharedDatabaseURL)
+	movieDatabaseURL := firstNonEmpty(os.Getenv("E2E_MOVIE_DATABASE_URL"), sharedDatabaseURL)
+	ticketDatabaseURL := firstNonEmpty(os.Getenv("E2E_TICKET_DATABASE_URL"), sharedDatabaseURL)
+	if baseURL == "" || authDatabaseURL == "" || movieDatabaseURL == "" || ticketDatabaseURL == "" {
+		t.Skip("set E2E_GATEWAY_URL and the three service database URLs (or E2E_DATABASE_URL for a shared database) to run the integration test")
 	}
 
-	db, err := pgx.Connect(t.Context(), databaseURL)
-	if err != nil {
-		t.Fatalf("connect to E2E database: %v", err)
+	connectDatabase := func(databaseURL string) *pgx.Conn {
+		t.Helper()
+		conn, err := pgx.Connect(t.Context(), databaseURL)
+		if err != nil {
+			t.Fatalf("connect to E2E database: %v", err)
+		}
+		t.Cleanup(func() { _ = conn.Close(context.Background()) })
+		return conn
 	}
-	t.Cleanup(func() { _ = db.Close(context.Background()) })
+	authDB := connectDatabase(authDatabaseURL)
+	movieDB := connectDatabase(movieDatabaseURL)
+	ticketDB := connectDatabase(ticketDatabaseURL)
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	request := func(method, path, token string, body any) response {
@@ -119,28 +136,28 @@ func TestBookingFlowAndRejectedRequests(t *testing.T) {
 			request(http.MethodDelete, "/holds/"+holdID, userToken, nil)
 		}
 		if bookingID != "" {
-			_, _ = db.Exec(ctx, "DELETE FROM booking_seats WHERE booking_id = $1", bookingID)
-			_, _ = db.Exec(ctx, "DELETE FROM bookings WHERE id = $1", bookingID)
+			_, _ = ticketDB.Exec(ctx, "DELETE FROM booking_seats WHERE booking_id = $1", bookingID)
+			_, _ = ticketDB.Exec(ctx, "DELETE FROM bookings WHERE id = $1", bookingID)
 		}
 		if showtimeID != "" {
-			_, _ = db.Exec(ctx, "DELETE FROM showtimes WHERE id = $1", showtimeID)
+			_, _ = movieDB.Exec(ctx, "DELETE FROM showtimes WHERE id = $1", showtimeID)
 		}
 		if len(seatIDs) > 0 {
 			for _, seatID := range seatIDs {
-				_, _ = db.Exec(ctx, "DELETE FROM seats WHERE id = $1", seatID)
+				_, _ = movieDB.Exec(ctx, "DELETE FROM seats WHERE id = $1", seatID)
 			}
 		}
 		if auditoriumID != "" {
-			_, _ = db.Exec(ctx, "DELETE FROM auditoriums WHERE id = $1", auditoriumID)
+			_, _ = movieDB.Exec(ctx, "DELETE FROM auditoriums WHERE id = $1", auditoriumID)
 		}
 		if movieID != "" {
-			_, _ = db.Exec(ctx, "DELETE FROM movies WHERE id = $1", movieID)
+			_, _ = movieDB.Exec(ctx, "DELETE FROM movies WHERE id = $1", movieID)
 		}
 		for _, testUserID := range testUserIDs {
-			_, _ = db.Exec(ctx, "DELETE FROM users WHERE id = $1", testUserID)
+			_, _ = authDB.Exec(ctx, "DELETE FROM users WHERE id = $1", testUserID)
 		}
 		if testAdminID != "" {
-			_, _ = db.Exec(ctx, "DELETE FROM users WHERE id = $1", testAdminID)
+			_, _ = authDB.Exec(ctx, "DELETE FROM users WHERE id = $1", testAdminID)
 		}
 	})
 
@@ -154,7 +171,7 @@ func TestBookingFlowAndRejectedRequests(t *testing.T) {
 		t.Fatalf("admin registration response has no user id: %s", adminRegistration.body)
 	}
 	testAdminID = adminUser.ID
-	if _, err := db.Exec(context.Background(), "UPDATE users SET role = 'admin' WHERE id = $1", testAdminID); err != nil {
+	if _, err := authDB.Exec(context.Background(), "UPDATE users SET role = 'admin' WHERE id = $1", testAdminID); err != nil {
 		t.Fatalf("promote temporary E2E user in test database: %v", err)
 	}
 	adminLogin := request(http.MethodPost, "/auth/login", "", map[string]string{"email": adminEmail, "password": adminPassword})
