@@ -129,7 +129,7 @@ movie-ticket-booking-system/
 
 | Service | Port | Responsibility |
 | --- | ---: | --- |
-| `api-gateway` | `8080` (container; host in manual setup) | Client entry point, JWT validation, routing, and rate limiting |
+| `api-gateway` | `8080` (host and container) | Client entry point, JWT validation, routing, and rate limiting |
 | `auth-service` | `8081` (container) | Registration, login, password hashing, and JWT creation |
 | `movie-service` | `8082` (container) | Movies, auditoriums, showtimes, and seats |
 | `ticket-service` | `8083` (container) | Seat availability, WebSocket updates, holds, booking confirmation, lookup, and ticket redemption |
@@ -472,27 +472,41 @@ The unit tests cover registration and login validation, password hashing, JWT ge
 
 The opt-in end-to-end test creates temporary admin and user accounts, then creates a movie, auditorium, seat, and showtime through the gateway. It checks rejected registration and login requests, unauthenticated admin access, an invalid movie ID, and an overlapping showtime. It races two users to hold the same seat and verifies that exactly one succeeds, then checks the hold and booking confirmation. A second confirmation for that already-booked seat must return `409 Conflict`. The test also checks seat status and booking lookup, then verifies that users cannot redeem tickets, admins can redeem a booking once, repeated redemption is rejected, and the booking status changes from `not_checked` to `checked`.
 
-Start PostgreSQL, Redis, and all four Go services, then run the E2E test with disposable service databases that have their migrations applied. The test creates data through the gateway and cleans each service's records using a direct connection to its database. It also uses the configured Redis instance for seat holds. The example uses the default Compose database names and host ports:
+Run the E2E test against dedicated local databases, not a database containing data you want to keep. Set the database names before starting the Compose stack; the migration job creates them, assigns service-owned roles, and applies the schemas:
+
+```bash
+export AUTH_DB_NAME=auth_service_test
+export MOVIE_DB_NAME=movie_service_test
+export TICKET_DB_NAME=ticket_service_test
+docker compose up --build -d
+```
+
+Then run the test. It creates data through the gateway and cleans each service's records using a direct connection to its database. It also uses the Compose Redis instance for seat holds.
 
 ```bash
 cd tests/e2e
 E2E_GATEWAY_URL=http://localhost:8080 \
-E2E_AUTH_DATABASE_URL='postgres://auth_service:auth_dev_password@127.0.0.1:5433/auth_service?sslmode=disable' \
-E2E_MOVIE_DATABASE_URL='postgres://movie_service:movie_dev_password@127.0.0.1:5433/movie_service?sslmode=disable' \
-E2E_TICKET_DATABASE_URL='postgres://ticket_service:ticket_dev_password@127.0.0.1:5433/ticket_service?sslmode=disable' \
+E2E_AUTH_DATABASE_URL='postgres://auth_service:auth_dev_password@127.0.0.1:5433/auth_service_test?sslmode=disable' \
+E2E_MOVIE_DATABASE_URL='postgres://movie_service:movie_dev_password@127.0.0.1:5433/movie_service_test?sslmode=disable' \
+E2E_TICKET_DATABASE_URL='postgres://ticket_service:ticket_dev_password@127.0.0.1:5433/ticket_service_test?sslmode=disable' \
 go test -v
 ```
 
-The E2E test skips when the gateway URL or database URLs are missing. It creates temporary user accounts (promoting one directly in the auth database), runs the booking flow, and removes created records during cleanup. Use dedicated test databases: cleanup deletes the rows created by the test. For an older shared-database setup, `E2E_DATABASE_URL` can still be used as a fallback for all three connections.
+The E2E test skips when the gateway URL or database URLs are missing. It creates temporary user accounts (promoting one directly in the auth database), runs the booking flow, and removes created records during cleanup. Keep the test database names selected above while the stack is running. To stop the stack after the test while preserving its volumes, run `docker compose down`. For an older shared-database setup, `E2E_DATABASE_URL` can still be used as a fallback for all three connections.
 
-The commands above use Bash syntax. In PowerShell, set the environment variables before running the test:
+The commands above use Bash syntax. In PowerShell, choose the test database names and start Compose from the repository root, then set the E2E connection URLs:
 
 ```powershell
-cd tests/e2e
+$env:AUTH_DB_NAME = "auth_service_test"
+$env:MOVIE_DB_NAME = "movie_service_test"
+$env:TICKET_DB_NAME = "ticket_service_test"
+docker compose up --build -d
+
 $env:E2E_GATEWAY_URL = "http://localhost:8080"
-$env:E2E_AUTH_DATABASE_URL = "postgres://auth_service:auth_dev_password@127.0.0.1:5433/auth_service?sslmode=disable"
-$env:E2E_MOVIE_DATABASE_URL = "postgres://movie_service:movie_dev_password@127.0.0.1:5433/movie_service?sslmode=disable"
-$env:E2E_TICKET_DATABASE_URL = "postgres://ticket_service:ticket_dev_password@127.0.0.1:5433/ticket_service?sslmode=disable"
+$env:E2E_AUTH_DATABASE_URL = "postgres://auth_service:auth_dev_password@127.0.0.1:5433/auth_service_test?sslmode=disable"
+$env:E2E_MOVIE_DATABASE_URL = "postgres://movie_service:movie_dev_password@127.0.0.1:5433/movie_service_test?sslmode=disable"
+$env:E2E_TICKET_DATABASE_URL = "postgres://ticket_service:ticket_dev_password@127.0.0.1:5433/ticket_service_test?sslmode=disable"
+cd tests/e2e
 go test -v
 ```
 
