@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
 import { api, type Booking, type Hold, type Movie, type Seat, type Showtime, readTokenUser } from './api'
 
 const tokenKey = 'reelhouse_token'
@@ -14,6 +15,9 @@ function App() {
   const [hold, setHold] = useState<Hold | null>(null)
   const [bookings, setBookings] = useState<Booking[]>([])
   const [bookingShowtimes, setBookingShowtimes] = useState<Record<string, Showtime>>({})
+  const [lastBookingID, setLastBookingID] = useState('')
+  const [copiedBookingID, setCopiedBookingID] = useState('')
+  const [qrBookingID, setQrBookingID] = useState('')
   const [token, setToken] = useState(() => localStorage.getItem(tokenKey))
   const [authOpen, setAuthOpen] = useState(false)
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
@@ -77,6 +81,7 @@ function App() {
 
   async function chooseMovie(movie: Movie) {
     if (hold && token) await api<void>(`/holds/${hold.hold_id}`, { method: 'DELETE' }, token).catch(() => undefined)
+    setLastBookingID('')
     setSelectedMovie(movie)
     setSelectedShowtime(null)
     setShowtimes([])
@@ -98,6 +103,7 @@ function App() {
 
   async function chooseShowtime(showtime: Showtime) {
     if (hold && token) await api<void>(`/holds/${hold.hold_id}`, { method: 'DELETE' }, token).catch(() => undefined)
+    setLastBookingID('')
     setSelectedShowtime(showtime)
     setSelectedSeatIDs([])
     setHold(null)
@@ -148,7 +154,8 @@ function App() {
       const booking = await api<Booking>(`/holds/${hold.hold_id}/confirm`, { method: 'POST' }, token)
       setHold(null)
       setSelectedSeatIDs([])
-      setNotice(`Booking confirmed · ${booking.id.slice(0, 8).toUpperCase()}`)
+      setLastBookingID(booking.id)
+      setNotice('Booking confirmed. Save your booking ID for check-in.')
       if (selectedShowtime) await loadSeats(selectedShowtime.id)
       await loadBookings(token)
     } catch (err) {
@@ -193,6 +200,16 @@ function App() {
     setNotice('You’re signed in. Your seats are ready to hold.')
   }
 
+  async function copyBookingID(id: string) {
+    try {
+      await navigator.clipboard.writeText(id)
+      setCopiedBookingID(id)
+      window.setTimeout(() => setCopiedBookingID(''), 1800)
+    } catch {
+      setCopiedBookingID('')
+    }
+  }
+
   const groupedSeats = useMemo(() => {
     const groups = new Map<string, Seat[]>()
     for (const seat of seats) groups.set(seat.row_label, [...(groups.get(seat.row_label) ?? []), seat])
@@ -221,6 +238,7 @@ function App() {
           <div className="section-heading"><div><div className="eyebrow dark-eyebrow"><span className="eyebrow-line" /> ON THE BIG SCREEN</div><h2>Now <em>showing</em></h2></div><div className="section-side">A good story is closer than you think.<span>✳</span></div></div>
           {error && <div className="notice notice-error" role="alert"><span>!</span>{error}<button aria-label="Dismiss error" onClick={() => setError('')}>×</button></div>}
           {notice && <div className="notice notice-success" role="status"><span>✓</span>{notice}<button aria-label="Dismiss notice" onClick={() => setNotice('')}>×</button></div>}
+          {lastBookingID && <div className="booking-receipt"><QRCodeSVG value={lastBookingID} size={78} level="M" bgColor="#ffffff" fgColor="#17171b" aria-label={`QR code for booking ${lastBookingID}`} /><div className="receipt-icon">✓</div><div className="receipt-copy"><span>BOOKING CONFIRMED · KEEP THIS ID</span><strong>{lastBookingID}</strong><small>Show this QR code or ID to staff when you arrive.</small></div><button className="copy-booking-id" onClick={() => void copyBookingID(lastBookingID)}>{copiedBookingID === lastBookingID ? 'Copied ✓' : 'Copy ID ↗'}</button><button className="receipt-dismiss" aria-label="Dismiss booking ID" onClick={() => setLastBookingID('')}>×</button></div>}
           {loadingMovies ? <div className="empty-state"><div className="loader" /><p>Finding what’s on…</p></div> : movies.length === 0 ? <div className="empty-state"><span className="empty-spark">✳</span><h3>The screen is quiet for now.</h3><p>There aren’t any films listed yet. Check back soon.</p><button className="text-button" onClick={() => void loadMovies()}>Refresh films <span>↻</span></button></div> : <div className="movie-grid">{movies.map((movie, index) => <article className={`movie-card ${selectedMovie?.id === movie.id ? 'movie-card-selected' : ''}`} key={movie.id}>
             <button className={`movie-poster ${posterStyles[index % posterStyles.length]}`} onClick={() => void chooseMovie(movie)} aria-label={`Choose ${movie.title}`}><span className="poster-grain" /><span className="poster-number">FILM NO. {String(index + 1).padStart(2, '0')}</span><span className="poster-orbit" /><span className="poster-monogram">{movie.title.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span><span className="poster-title">{movie.title}</span><span className="poster-bottom">REELHOUSE PICTURES <span>✳</span></span><span className="poster-arrow">↗</span></button>
             <div className="movie-meta"><div><h3>{movie.title}</h3><p>{movie.duration_minutes} min <span>·</span> {formatRelease(movie.release_date)}</p></div><button className="round-arrow" onClick={() => void chooseMovie(movie)} aria-label={`See showtimes for ${movie.title}`}>↗</button></div>
@@ -242,18 +260,24 @@ function App() {
               <div className="order-divider" /><div className="order-total"><span>Total <small>{(hold?.seat_ids.length ?? selectedSeatIDs.length) || 0} tickets</small></span><strong>{formatMoney(totalPrice)}</strong></div>
               {hold ? <div className="order-buttons"><button className="button button-primary button-full" disabled={busy} onClick={() => void confirmHold()}>{busy ? 'Confirming…' : 'Confirm booking'} <span>↗</span></button><button className="release-button" disabled={busy} onClick={() => void releaseHold()}>Release seats</button></div> : <button className="button button-primary button-full" disabled={!selectedShowtime || selectedSeatIDs.length === 0 || busy} onClick={() => void createHold()}>{busy ? 'Holding seats…' : token ? 'Hold these seats' : 'Sign in to continue'} <span>↗</span></button>}
               <p className="order-note">{hold ? 'Your seats are held temporarily while you confirm.' : 'No charge now. Seats are held for a few minutes.'}</p>
+              {lastBookingID && <div className="order-booking-reference"><span>BOOKING ID · SHOW THIS AT CHECK-IN</span><code>{lastBookingID}</code><button onClick={() => void copyBookingID(lastBookingID)}>{copiedBookingID === lastBookingID ? 'Copied ✓' : 'Copy booking ID'}</button></div>}
             </aside>
           </div>
         </section>}
 
-        {user && <section className="bookings-section section-wrap" id="my-bookings"><div className="section-heading"><div><div className="eyebrow dark-eyebrow"><span className="eyebrow-line" /> SAVED FOR THE CREDITS</div><h2>Your <em>bookings</em></h2></div><span className="booking-count">{String(bookings.length).padStart(2, '0')} TOTAL</span></div>{bookings.length === 0 ? <div className="booking-empty">Nothing booked yet. Pick a film and let’s change that. <a href="#films">Find a film ↗</a></div> : <div className="booking-list">{bookings.map((booking) => { const movie = movies.find((item) => item.id === bookingShowtimes[booking.showtime_id]?.movie_id); const price = booking.seats?.reduce((sum, seat) => sum + seat.price_cents, 0) ?? 0; return <article className="booking-item" key={booking.id}><span className="booking-icon">✳</span><div className="booking-info"><strong>{movie?.title ?? 'Movie ticket'}</strong><span>{booking.seats?.length ?? 0} tickets · {formatDay(bookingShowtimes[booking.showtime_id]?.starts_at ?? booking.created_at)} · {bookingShowtimes[booking.showtime_id] ? formatTime(bookingShowtimes[booking.showtime_id].starts_at) : 'Showtime'}</span></div><span className={`booking-status ${booking.status === 'checked' ? 'status-checked' : ''}`}>{booking.status === 'checked' ? 'CHECKED IN' : 'CONFIRMED'}</span><strong className="booking-price">{formatMoney(price)}</strong></article> })}</div>}</section>}
+        {user && <section className="bookings-section section-wrap" id="my-bookings"><div className="section-heading"><div><div className="eyebrow dark-eyebrow"><span className="eyebrow-line" /> SAVED FOR THE CREDITS</div><h2>Your <em>bookings</em></h2></div><span className="booking-count">{String(bookings.length).padStart(2, '0')} TOTAL</span></div>{bookings.length === 0 ? <div className="booking-empty">Nothing booked yet. Pick a film and let’s change that. <a href="#films">Find a film ↗</a></div> : <div className="booking-list">{bookings.map((booking) => { const movie = movies.find((item) => item.id === bookingShowtimes[booking.showtime_id]?.movie_id); const price = booking.seats?.reduce((sum, seat) => sum + seat.price_cents, 0) ?? 0; return <article className="booking-item" key={booking.id}><span className="booking-icon">✳</span><div className="booking-info"><strong>{movie?.title ?? 'Movie ticket'}</strong><span>{booking.seats?.length ?? 0} tickets · {formatDay(bookingShowtimes[booking.showtime_id]?.starts_at ?? booking.created_at)} · {bookingShowtimes[booking.showtime_id] ? formatTime(bookingShowtimes[booking.showtime_id].starts_at) : 'Showtime'}</span><span className="booking-reference">Booking ID <code>{booking.id}</code></span></div><span className={`booking-status ${booking.status === 'checked' ? 'status-checked' : ''}`}>{booking.status === 'checked' ? 'CHECKED IN' : 'CONFIRMED'}</span><button className="booking-copy-button" onClick={() => void copyBookingID(booking.id)}>{copiedBookingID === booking.id ? 'Copied ✓' : 'Copy ID'}</button><button className="booking-qr-button" onClick={() => setQrBookingID(booking.id)}>Show QR</button><strong className="booking-price">{formatMoney(price)}</strong></article> })}</div>}</section>}
 
         <section className="how-section section-wrap" id="how-it-works"><div className="how-heading"><div className="eyebrow"><span className="eyebrow-line" /> EASY AS ONE, TWO, THREE</div><h2>Make a night <em>of it.</em></h2></div><div className="steps"><article><span>01</span><h3>Find your film</h3><p>Browse what’s showing and find the story you want to see.</p></article><article><span>02</span><h3>Pick your seats</h3><p>Choose your spots. We’ll hold them while you confirm.</p></article><article><span>03</span><h3>Enjoy the show</h3><p>Your booking is saved. All that’s left is the popcorn.</p></article></div></section>
       </main>
       <footer className="footer"><a className="brand" href="#top"><span className="brand-mark">R</span><span>reelhouse<span className="brand-period">.</span></span></a><span>Made for nights worth remembering.</span><a className="staff-link" href="/admin">Staff portal ↗</a><span>© {new Date().getFullYear()} REELHOUSE CINEMA</span></footer>
       {authOpen && <AuthDialog mode={authMode} setMode={setAuthMode} onClose={() => setAuthOpen(false)} onAuthenticated={handleAuthenticated} />}
+      {qrBookingID && <BookingQRDialog bookingID={qrBookingID} onClose={() => setQrBookingID('')} onCopy={() => void copyBookingID(qrBookingID)} copied={copiedBookingID === qrBookingID} />}
     </div>
   )
+}
+
+function BookingQRDialog({ bookingID, onClose, onCopy, copied }: { bookingID: string; onClose: () => void; onCopy: () => void; copied: boolean }) {
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="booking-qr-modal" role="dialog" aria-modal="true" aria-labelledby="booking-qr-title"><button className="modal-close" onClick={onClose} aria-label="Close QR code">×</button><span className="selected-kicker">YOUR TICKET</span><h2 id="booking-qr-title">Ready for check-in.</h2><p>Show this code to a staff member when you arrive.</p><div className="booking-qr-frame"><QRCodeSVG value={bookingID} size={220} level="M" bgColor="#ffffff" fgColor="#17171b" /></div><code>{bookingID}</code><button className="button button-primary button-full" onClick={onCopy}>{copied ? 'Copied ✓' : 'Copy booking ID'} <span>↗</span></button></section></div>
 }
 
 function AuthDialog({ mode, setMode, onClose, onAuthenticated }: { mode: 'login' | 'register'; setMode: (mode: 'login' | 'register') => void; onClose: () => void; onAuthenticated: (token: string) => void }) {
