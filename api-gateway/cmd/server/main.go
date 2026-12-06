@@ -35,6 +35,7 @@ func main() {
 	router.GET("/showtimes/:id", movieProxy)
 	router.GET("/auditoriums", movieProxy)
 	router.GET("/showtimes/:id/seats", ticketProxy)
+	router.GET("/showtimes/:id/seats/ws", ticketProxy)
 
 	protected := router.Group("/")
 	protected.Use(middlewares.AuthMiddleware(cfg.JWTSecret), middlewares.RateLimiter(redisClient, 100, time.Minute))

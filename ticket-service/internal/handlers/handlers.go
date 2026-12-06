@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/ErenKarakus1/Movie-Ticket-Booking-System/ticket-service/internal/models"
 	"github.com/ErenKarakus1/Movie-Ticket-Booking-System/ticket-service/internal/movieclient"
@@ -11,9 +13,96 @@ import (
 	"github.com/ErenKarakus1/Movie-Ticket-Booking-System/ticket-service/internal/validations"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
+
+var seatsUpgrader = websocket.Upgrader{
+	ReadBufferSize:  1024,
+	WriteBufferSize: 1024,
+	// Seat availability is public and this endpoint does not use cookies.
+	CheckOrigin: func(*http.Request) bool { return true },
+}
+
+func SeatsWebSocketHandler(client *redis.Client, movies *movieclient.Client) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		showtimeID, err := uuid.Parse(ctx.Param("id"))
+		if err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid showtime id"})
+			return
+		}
+
+		if _, err := movies.GetShowtime(ctx.Request.Context(), showtimeID); err != nil {
+			if errors.Is(err, movieclient.ErrShowtimeNotFound) {
+				ctx.JSON(http.StatusNotFound, gin.H{"error": "showtime not found"})
+				return
+			}
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "movie service unavailable"})
+			return
+		}
+
+		wsCtx, cancel := context.WithCancel(ctx.Request.Context())
+		defer cancel()
+		pubsub := client.Subscribe(wsCtx, "seats:"+showtimeID.String())
+		defer pubsub.Close()
+		if _, err := pubsub.Receive(wsCtx); err != nil {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "seat updates unavailable"})
+			return
+		}
+
+		conn, err := seatsUpgrader.Upgrade(ctx.Writer, ctx.Request, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+
+		message := []byte("{\"type\":\"seats_changed\",\"showtime_id\":\"" + showtimeID.String() + "\"}")
+		conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		if err := conn.WriteMessage(websocket.TextMessage, message); err != nil {
+			return
+		}
+
+		conn.SetReadLimit(512)
+		conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+		conn.SetPongHandler(func(string) error {
+			return conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+		})
+		readClosed := make(chan struct{})
+		go func() {
+			defer close(readClosed)
+			for {
+				if _, _, err := conn.ReadMessage(); err != nil {
+					return
+				}
+			}
+		}()
+
+		pingTicker := time.NewTicker(25 * time.Second)
+		defer pingTicker.Stop()
+		for {
+			select {
+			case <-readClosed:
+				return
+			case <-wsCtx.Done():
+				return
+			case _, ok := <-pubsub.Channel():
+				if !ok {
+					return
+				}
+				conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+				if err := conn.WriteMessage(websocket.TextMessage, message); err != nil {
+					return
+				}
+			case <-pingTicker.C:
+				conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+				if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+					return
+				}
+			}
+		}
+	}
+}
 
 func CreateHold(client *redis.Client, movies *movieclient.Client) gin.HandlerFunc {
 	return func(ctx *gin.Context) {

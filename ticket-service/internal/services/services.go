@@ -129,7 +129,8 @@ func CreateHold(ctx context.Context, client *redis.Client, movies *movieclient.C
 
 			redis.call("HSET", holdKey,
 				"user_id", ARGV[2],
-				"hold_id", ARGV[1]
+				"hold_id", ARGV[1],
+				"showtime_id", ARGV[4]
 			)
 
 			for i = 1, seatCount do
@@ -137,6 +138,7 @@ func CreateHold(ctx context.Context, client *redis.Client, movies *movieclient.C
 			end
 
 			redis.call("PEXPIRE", holdKey, ARGV[3])
+			redis.call("PUBLISH", "seats:" .. ARGV[4], "seats_changed")
 
 			return 1
 		`
@@ -153,7 +155,7 @@ func CreateHold(ctx context.Context, client *redis.Client, movies *movieclient.C
 	}
 	keys = append(keys, "hold:"+holdID.String())
 
-	result, err := client.Eval(ctx, holdSeatsScript, keys, holdID.String(), userID.String(), ttl.Milliseconds()).Int()
+	result, err := client.Eval(ctx, holdSeatsScript, keys, holdID.String(), userID.String(), ttl.Milliseconds(), showtimeID.String()).Int()
 
 	if err != nil {
 		return models.HoldDetails{}, errors.New("internal server error")
@@ -184,9 +186,13 @@ func DeleteHold(ctx context.Context, client *redis.Client, holdID uuid.UUID, use
 		end
 
 		local fields = redis.call("HKEYS", holdKey)
+		local showtimeID = redis.call("HGET", holdKey, "showtime_id")
 		for _, field in ipairs(fields) do
 			if string.sub(field, 1, 5) == "seat:" then
 				local seatKey = redis.call("HGET", holdKey, field)
+				if not showtimeID then
+					showtimeID = string.match(seatKey, "^hold:([^:]+):")
+				end
 				if redis.call("GET", seatKey) == ARGV[1] then
 					redis.call("DEL", seatKey)
 				end
@@ -194,6 +200,9 @@ func DeleteHold(ctx context.Context, client *redis.Client, holdID uuid.UUID, use
 		end
 
 		redis.call("DEL", holdKey)
+		if showtimeID then
+			redis.call("PUBLISH", "seats:" .. showtimeID, "seats_changed")
+		end
 		return 1
 	`
 	result, err := client.Eval(

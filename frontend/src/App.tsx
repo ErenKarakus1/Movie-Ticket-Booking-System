@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { api, type Booking, type Hold, type Movie, type Seat, type Showtime, readTokenUser } from './api'
+import { ApiError, api, type Booking, type Hold, type Movie, type Seat, type Showtime, readTokenUser } from './api'
 
 const tokenKey = 'reelhouse_token'
 const posterStyles = ['poster-violet', 'poster-coral', 'poster-blue', 'poster-amber', 'poster-green']
@@ -25,6 +25,7 @@ function App() {
   const [loadingMovies, setLoadingMovies] = useState(true)
   const [loadingShowtimes, setLoadingShowtimes] = useState(false)
   const [loadingSeats, setLoadingSeats] = useState(false)
+  const [liveSeatsConnected, setLiveSeatsConnected] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -117,13 +118,66 @@ function App() {
     setLoadingSeats(true)
     try {
       const result = await api<Seat[]>(`/showtimes/${showtimeID}/seats`)
-      setSeats(result ?? [])
+      const refreshedSeats = result ?? []
+      setSeats(refreshedSeats)
+      const availableSeatIDs = new Set(refreshedSeats.filter((seat) => seat.status === 'available').map((seat) => seat.id))
+      setSelectedSeatIDs((current) => current.filter((seatID) => availableSeatIDs.has(seatID)))
     } catch (err) {
       setError(errorMessage(err))
     } finally {
       setLoadingSeats(false)
     }
   }
+
+  useEffect(() => {
+    const showtimeID = selectedShowtime?.id
+    if (!showtimeID) {
+      setLiveSeatsConnected(false)
+      return
+    }
+
+    let stopped = false
+    let retryDelay = 1000
+    let socket: WebSocket | null = null
+    let reconnectTimer = 0
+    const socketURL = new URL(`/api/showtimes/${showtimeID}/seats/ws`, window.location.href)
+    socketURL.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+
+    const connect = () => {
+      if (stopped) return
+      socket = new WebSocket(socketURL)
+      socket.onopen = () => {
+        retryDelay = 1000
+        setLiveSeatsConnected(true)
+        void loadSeats(showtimeID)
+      }
+      socket.onmessage = (event) => {
+        try {
+          const update = JSON.parse(String(event.data)) as { type?: string; showtime_id?: string }
+          if (update.type === 'seats_changed' && update.showtime_id === showtimeID) void loadSeats(showtimeID)
+        } catch {
+          // Ignore unexpected messages and keep the REST seat snapshot.
+        }
+      }
+      socket.onclose = () => {
+        setLiveSeatsConnected(false)
+        if (stopped) return
+        reconnectTimer = window.setTimeout(connect, retryDelay)
+        retryDelay = Math.min(retryDelay * 2, 15000)
+      }
+      socket.onerror = () => socket?.close()
+    }
+
+    connect()
+    const fallbackRefresh = window.setInterval(() => void loadSeats(showtimeID), 15000)
+    return () => {
+      stopped = true
+      window.clearInterval(fallbackRefresh)
+      window.clearTimeout(reconnectTimer)
+      socket?.close()
+      setLiveSeatsConnected(false)
+    }
+  }, [selectedShowtime?.id])
 
   function toggleSeat(id: string) {
     if (hold) return
@@ -142,7 +196,9 @@ function App() {
       setSelectedSeatIDs([])
       await loadSeats(selectedShowtime.id)
     } catch (err) {
-      setError(errorMessage(err))
+      setError(err instanceof ApiError && err.status === 409 && err.message === 'seat is already held'
+        ? 'That seat was just held by someone else. It has been removed from your selection; review your remaining seats and try again.'
+        : errorMessage(err))
       await loadSeats(selectedShowtime.id)
     } finally { setBusy(false) }
   }
@@ -250,7 +306,7 @@ function App() {
           <div className="booking-layout">
             <div className="booking-main"><div className="selected-film"><div className={`mini-poster ${posterStyles[Math.max(0, movies.findIndex((movie) => movie.id === selectedMovie.id)) % posterStyles.length]}`}>{selectedMovie.title.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</div><div><span className="selected-kicker">YOU’RE BOOKING</span><h3>{selectedMovie.title}</h3><p>{selectedMovie.duration_minutes} min <span>·</span> {formatRelease(selectedMovie.release_date)}</p></div></div>
               <div className="showtime-block"><h3 className="subheading">Choose a showtime <span>Local cinema time</span></h3>{loadingShowtimes ? <div className="inline-loading"><div className="loader loader-small" /> Loading showtimes…</div> : showtimes.length === 0 ? <p className="muted-copy">No upcoming showtimes are available for this film.</p> : <div className="showtime-grid">{[...showtimes].sort((a, b) => a.starts_at.localeCompare(b.starts_at)).map((showtime) => <button key={showtime.id} className={`showtime-option ${selectedShowtime?.id === showtime.id ? 'showtime-selected' : ''}`} onClick={() => void chooseShowtime(showtime)}><span className="showtime-date">{formatDay(showtime.starts_at)}</span><strong>{formatTime(showtime.starts_at)}</strong><span className="showtime-price">{formatMoney(showtime.price_cents)} <small>/ seat</small></span></button>)}</div>}</div>
-              {selectedShowtime && <div className="seat-picker"><div className="seat-heading"><div><span className="selected-kicker">THE GOOD PART</span><h3>Choose your seats</h3></div><span className="seat-count">{seats.length} seats in this room</span></div><div className="screen-wrap"><div className="screen-glow" /><div className="screen-shape" /><span>SCREEN</span></div>
+              {selectedShowtime && <div className="seat-picker"><div className="seat-heading"><div><span className="selected-kicker">THE GOOD PART</span><h3>Choose your seats</h3></div><div className="seat-live-meta"><span className="seat-count">{seats.length} seats in this room</span><span className="seat-live-indicator"><i className={liveSeatsConnected ? 'connected' : ''} />{liveSeatsConnected ? 'Live availability' : 'Reconnecting…'}</span></div></div><div className="screen-wrap"><div className="screen-glow" /><div className="screen-shape" /><span>SCREEN</span></div>
                 {loadingSeats ? <div className="inline-loading"><div className="loader loader-small" /> Loading the room…</div> : seats.length === 0 ? <p className="muted-copy">No seats found for this showtime.</p> : <div className="seat-map">{groupedSeats.map(([row, rowSeats]) => <div className="seat-row" key={row}><span className="row-label">{row}</span><div className="row-seats">{rowSeats.sort((a, b) => a.seat_number - b.seat_number).map((seat) => { const selected = selectedSeatIDs.includes(seat.id) || Boolean(hold?.seat_ids.includes(seat.id)); const unavailable = seat.status !== 'available' && !hold?.seat_ids.includes(seat.id); return <button key={seat.id} title={`${row}${seat.seat_number} · ${seat.status}`} aria-label={`Row ${row}, seat ${seat.seat_number}, ${selected ? 'selected' : seat.status}`} disabled={unavailable || Boolean(hold)} onClick={() => toggleSeat(seat.id)} className={`seat ${unavailable ? `seat-${seat.status}` : ''} ${selected ? 'seat-selected' : ''}`}><span>{seat.seat_number}</span></button> })}</div></div>)}</div>}
                 <div className="seat-legend"><span><i className="legend-seat" /> Available</span><span><i className="legend-seat legend-selected" /> Your pick</span><span><i className="legend-seat legend-unavailable" /> Taken</span></div>
               </div>}
