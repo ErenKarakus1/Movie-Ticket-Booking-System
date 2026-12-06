@@ -15,13 +15,15 @@ func main() {
 
 	cfg := config.LoadConfig()
 
-	authProxy := proxy.NewProxy("http://localhost:8081")
-	movieProxy := proxy.NewProxy("http://localhost:8082")
-	ticketProxy := proxy.NewProxy("http://localhost:8083")
+	authProxy := proxy.NewProxy(cfg.AuthServiceURL)
+	movieProxy := proxy.NewProxy(cfg.MovieServiceURL)
+	ticketProxy := proxy.NewProxy(cfg.TicketServiceURL)
 
-	redisClient := redis.NewClient(&redis.Options{
-		Addr: "localhost:6379",
-	})
+	redisOptions, err := redis.ParseURL(cfg.RedisURL)
+	if err != nil {
+		log.Fatal("failed to configure Redis client")
+	}
+	redisClient := redis.NewClient(redisOptions)
 	defer redisClient.Close()
 
 	router := gin.Default()

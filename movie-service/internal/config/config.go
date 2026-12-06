@@ -12,10 +12,7 @@ type Config struct {
 }
 
 func LoadConfig() Config {
-	err := godotenv.Load()
-	if err != nil {
-		log.Fatal("Error loading .env file")
-	}
+	_ = godotenv.Load()
 	return Config{
 		DatabaseURL: getEnv("DATABASE_URL"),
 	}

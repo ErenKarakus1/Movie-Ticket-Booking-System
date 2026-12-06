@@ -8,17 +8,29 @@ import (
 )
 
 type Config struct {
-	JWTSecret string
+	JWTSecret       string
+	AuthServiceURL  string
+	MovieServiceURL string
+	TicketServiceURL string
+	RedisURL        string
 }
 
 func LoadConfig() Config {
-	err := godotenv.Load()
-	if err != nil {
-		log.Fatal("Error loading .env file")
-	}
+	_ = godotenv.Load()
 	return Config{
-		JWTSecret: getEnv("JWT_SECRET"),
+		JWTSecret:        getEnv("JWT_SECRET"),
+		AuthServiceURL:   getEnvOrDefault("AUTH_SERVICE_URL", "http://localhost:8081"),
+		MovieServiceURL:  getEnvOrDefault("MOVIE_SERVICE_URL", "http://localhost:8082"),
+		TicketServiceURL: getEnvOrDefault("TICKET_SERVICE_URL", "http://localhost:8083"),
+		RedisURL:         getEnvOrDefault("REDIS_URL", "redis://localhost:6379/0"),
 	}
+}
+
+func getEnvOrDefault(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
 }
 
 func getEnv(key string) string {

@@ -1,0 +1,115 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-movie_ticket_booking}
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    image: postgres:18-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: 5432
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      PGDATABASE: ${POSTGRES_DB:-movie_ticket_booking}
+    volumes:
+      - ./auth-service/migrations/001_init.sql:/migrations/001_auth.sql:ro
+      - ./movie-service/migrations/001_init.sql:/migrations/002_movies.sql:ro
+      - ./movie-service/migrations/002_create_showtimes_and_auditoriums.sql:/migrations/003_showtimes_auditoriums.sql:ro
+      - ./movie-service/migrations/003_seats.sql:/migrations/004_seats.sql:ro
+      - ./ticket-service/migrations/001_init.sql:/migrations/005_tickets.sql:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["for file in /migrations/*.sql; do echo \"Applying $$file\"; psql -v ON_ERROR_STOP=1 -f \"$$file\" || exit $$?; done"]
+    restart: "no"
+
+  auth-service:
+    build: ./auth-service
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-movie_ticket_booking}?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:-development-only-change-this-secret}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  movie-service:
+    build: ./movie-service
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-movie_ticket_booking}?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  ticket-service:
+    build: ./ticket-service
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-movie_ticket_booking}?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      MOVIE_SERVICE_URL: http://movie-service:8082
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      movie-service:
+        condition: service_started
+
+  api-gateway:
+    build: ./api-gateway
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-development-only-change-this-secret}
+      AUTH_SERVICE_URL: http://auth-service:8081
+      MOVIE_SERVICE_URL: http://movie-service:8082
+      TICKET_SERVICE_URL: http://ticket-service:8083
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+      movie-service:
+        condition: service_started
+      ticket-service:
+        condition: service_started
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - api-gateway
+
+volumes:
+  postgres_data:
+  redis_data:
