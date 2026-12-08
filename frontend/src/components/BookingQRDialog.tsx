@@ -1,0 +1,5 @@
+import { QRCodeSVG } from 'qrcode.react'
+
+export default function BookingQRDialog({ bookingID, onClose, onCopy, copied }: { bookingID: string; onClose: () => void; onCopy: () => void; copied: boolean }) {
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="booking-qr-modal" role="dialog" aria-modal="true" aria-labelledby="booking-qr-title"><button className="modal-close" onClick={onClose} aria-label="Close QR code">×</button><span className="selected-kicker">YOUR TICKET</span><h2 id="booking-qr-title">Ready for check-in.</h2><p>Show this code to a staff member when you arrive.</p><div className="booking-qr-frame"><QRCodeSVG value={bookingID} size={220} level="M" bgColor="#ffffff" fgColor="#17171b" /></div><code>{bookingID}</code><button className="button button-primary button-full" onClick={onCopy}>{copied ? 'Copied ✓' : 'Copy booking ID'} <span>↗</span></button></section></div>
+}
