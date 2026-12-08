@@ -11,6 +11,26 @@
 
 A movie ticket booking system with a React and TypeScript frontend and independent Go microservices behind a single API gateway. Users can browse movies and showtimes, temporarily hold seats, and confirm bookings. Administrators can manage movies, auditoriums, showtimes, and auditorium seats, then check tickets in at the theater.
 
+## Table of Contents
+
+- [Architecture](#architecture)
+- [Booking Flow](#booking-flow)
+- [Frontend](#frontend)
+- [Project Structure](#project-structure)
+- [Service Ports](#service-ports)
+- [Services](#services)
+- [Tech Stack](#tech-stack)
+- [Authentication](#authentication-1)
+- [Getting Started](#getting-started)
+- [API Endpoints](#api-endpoints)
+- [Seat Hold Lifecycle](#seat-hold-lifecycle)
+- [Build](#build)
+- [Tests](#tests)
+- [Security Notes](#security-notes)
+- [Future Improvements](#future-improvements)
+- [Current Scope](#current-scope)
+- [License](#license)
+
 ## Architecture
 
 ```mermaid
