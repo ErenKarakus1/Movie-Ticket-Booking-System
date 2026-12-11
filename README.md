@@ -110,7 +110,7 @@ Seat holds expire after up to five minutes, capped at the showtime start. Redis 
 
 The React and TypeScript application is served by Nginx in Docker Compose. Open `http://localhost:3000` for the customer experience or `http://localhost:3000/admin` for the staff dashboard. The customer interface supports account registration and login, movie and showtime browsing, live seat selection, seat holds, booking confirmation, booking history, and a QR code containing the booking ID. After seats are held, a frontend-only demo checkout asks for fake card details. Finishing confirms the booking; cancelling or clicking outside releases the hold. Card details stay in the browser and are not sent to the backend or stored, and no payment is processed. Staff can sign in with an admin account, manage movies, auditoriums, seats, and showtimes, and scan or enter a booking ID to check in a ticket.
 
-The frontend sends REST requests to `/api` and opens the seats WebSocket through the same Nginx path. If live updates disconnect, it retries the WebSocket with backoff. It also refreshes the seat snapshot through REST every 15 seconds, including while the socket is connected. Redis Pub/Sub does not replay notifications published while a client was disconnected.
+The frontend sends REST requests to `/api` and opens the seats WebSocket through the same Nginx path. If live updates disconnect, it retries the WebSocket with backoff. It also refreshes the seat snapshot through REST every 15 seconds, including while the socket is connected. Hold expiration does not trigger a WebSocket update, so other clients see newly available seats on the next refresh. Redis Pub/Sub does not replay notifications published while a client was disconnected.
 
 ## Project Structure
 
