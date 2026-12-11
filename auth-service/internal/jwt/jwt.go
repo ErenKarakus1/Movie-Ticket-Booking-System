@@ -14,6 +14,7 @@ func GenerateToken(jwtSecret string, user models.User) (string, error) {
 		"email": user.Email,
 		"role":  user.Role,
 		"exp":   time.Now().Add(time.Hour * 8).Unix(),
+		"name":  user.Name,
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
