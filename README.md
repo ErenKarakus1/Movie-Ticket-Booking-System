@@ -82,13 +82,21 @@ sequenceDiagram
     Redis-->>Ticket: Hold ID and expiry
     Ticket-->>User: Hold details
 
-    User->>Gateway: POST /holds/:id/confirm
-    Gateway->>Ticket: Forward authenticated confirmation
-    Ticket->>Redis: Verify hold owner and held seats
-    Ticket->>Movie: Read showtime price
-    Ticket->>DB: Insert booking and booking_seat rows in a transaction
-    Ticket->>Redis: Release hold keys
-    Ticket-->>User: Confirmed booking
+    Note over User: The browser shows a demo checkout; fake card details are not sent to a service
+    alt Finish demo checkout
+        User->>Gateway: POST /holds/:id/confirm
+        Gateway->>Ticket: Forward authenticated confirmation
+        Ticket->>Redis: Verify hold owner and held seats
+        Ticket->>Movie: Read showtime price
+        Ticket->>DB: Insert booking and booking_seat rows in a transaction
+        Ticket->>Redis: Release hold keys
+        Ticket-->>User: Confirmed booking
+    else Cancel checkout or click outside
+        User->>Gateway: DELETE /holds/:id
+        Gateway->>Ticket: Forward authenticated release
+        Ticket->>Redis: Release hold keys
+        Ticket-->>User: Hold released
+    end
 
     Admin->>Gateway: POST /bookings/:id/redeem
     Gateway->>Ticket: Forward authenticated admin request
@@ -100,7 +108,7 @@ Seat holds expire after up to five minutes, capped at the showtime start. Redis 
 
 ## Frontend
 
-The React and TypeScript application is served by Nginx in Docker Compose. Open `http://localhost:3000` for the customer experience or `http://localhost:3000/admin` for the staff dashboard. The customer interface supports account registration and login, movie and showtime browsing, live seat selection, seat holds, booking confirmation, booking history, and a QR code containing the booking ID. Staff can sign in with an admin account, manage movies, auditoriums, seats, and showtimes, and scan or enter a booking ID to check in a ticket.
+The React and TypeScript application is served by Nginx in Docker Compose. Open `http://localhost:3000` for the customer experience or `http://localhost:3000/admin` for the staff dashboard. The customer interface supports account registration and login, movie and showtime browsing, live seat selection, seat holds, booking confirmation, booking history, and a QR code containing the booking ID. After seats are held, a frontend-only demo checkout asks for fake card details. Finishing confirms the booking; cancelling or clicking outside releases the hold. Card details stay in the browser and are not sent to the backend or stored, and no payment is processed. Staff can sign in with an admin account, manage movies, auditoriums, seats, and showtimes, and scan or enter a booking ID to check in a ticket.
 
 The frontend sends REST requests to `/api` and opens the seats WebSocket through the same Nginx path. If live updates disconnect, it retries the WebSocket with backoff. It also refreshes the seat snapshot through REST every 15 seconds, including while the socket is connected. Redis Pub/Sub does not replay notifications published while a client was disconnected.
 
@@ -549,7 +557,7 @@ go test -v
 
 ## Current Scope
 
-The repository contains a React frontend, backend services, an API gateway, and a Docker Compose setup for local development. Payment integration and a booking cancellation endpoint are not implemented. Seat holds, booking confirmation, and ticket check-in are implemented; payment and cancellation behavior can be added according to the desired booking policy.
+The repository contains a React frontend, backend services, an API gateway, and a Docker Compose setup for local development. The frontend has a simulated checkout that collects fake card details and confirms bookings, but no real payment is processed. Temporary seat holds can be released; cancelling confirmed bookings is not implemented. Seat holds, booking confirmation, and ticket check-in are implemented.
 
 ## License
 
