@@ -1,0 +1,19 @@
+.seat-picker{padding-top:34px}
+.seat-heading h3{font-size:34px}
+.screen-wrap{max-width:760px;height:82px;margin:16px auto 34px;gap:13px;font-size:14px}
+.screen-glow{width:82%;height:42px}
+.screen-shape{width:88%;height:30px;border-top-width:3px}
+.seat-map{max-width:760px;width:100%;gap:16px}
+.seat-row{gap:20px}
+.row-label{width:24px;font-size:18px}
+.row-seats{gap:clamp(6px,1vw,12px)}
+.seat{width:40px;height:36px;font-size:15px;border-radius:8px 8px 11px 11px}
+.seat:before{left:6px;right:6px;height:6px}
+.seat-legend{gap:28px;font-size:16px}
+.account-button{line-height:1.2}
+.account-button .chevron{display:block;flex:0 0 9px;width:9px;height:9px;margin:0 2px 4px 0;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg)}
+.order-card .button-full{position:relative;justify-content:center;gap:0;padding:0 38px 0 12px;white-space:nowrap;font-size:15px;letter-spacing:0}
+.order-card .button-full span{position:absolute;right:13px;top:50%;display:grid;place-items:center;width:1em;height:1em;line-height:1;transform:translateY(-50%);font-size:20px}
+.admin-booking-notice{margin:0;padding:11px 12px;background:#f0edfc;color:#514078;font-size:13px;line-height:1.45;text-align:center}
+@media(max-width:900px){.seat-map{overflow-x:auto;padding:4px 0 8px}.seat-row{width:max-content;min-width:100%;justify-content:center}}
+@media(max-width:640px){.seat-heading h3{font-size:27px}.seat-map{max-width:100%}.seat-row{gap:11px}.row-label{width:18px;font-size:14px}.row-seats{gap:5px}.seat{width:30px;height:29px;font-size:12px}.seat-legend{gap:13px;font-size:12px;flex-wrap:wrap}.order-card .button-full{font-size:13px;padding:0 34px 0 8px}.order-card .button-full span{right:10px;font-size:18px}}

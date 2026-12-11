@@ -5,6 +5,8 @@ import AdminApp from './AdminApp'
 import './styles.css'
 import './admin.css'
 import './booking-reference.css'
+import './payment.css'
+import './seat-picker.css'
 
 function Root() {
   return window.location.pathname.startsWith('/admin') ? <AdminApp /> : <App />

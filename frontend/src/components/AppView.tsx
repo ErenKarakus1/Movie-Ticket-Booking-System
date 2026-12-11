@@ -3,6 +3,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import type { Booking, Hold, Movie, Seat, Showtime, User } from '../api'
 import AuthDialog from './AuthDialog'
 import BookingQRDialog from './BookingQRDialog'
+import PaymentDialog from './PaymentDialog'
 import posterStyles from '../utils/posterStyles'
 import { formatDay, formatMoney, formatRelease, formatTime } from '../utils/format'
 
@@ -44,8 +45,10 @@ type AppViewProps = {
   totalPrice: number
   busy: boolean
   confirmHold: () => Promise<void>
-  releaseHold: () => Promise<void>
+  releaseHold: () => Promise<boolean>
   createHold: () => Promise<void>
+  paymentOpen: boolean
+  setPaymentOpen: Dispatch<SetStateAction<boolean>>
   token: string | null
   bookingShowtimes: Record<string, Showtime>
   setQrBookingID: Dispatch<SetStateAction<string>>
@@ -95,6 +98,8 @@ export default function AppView(props: AppViewProps) {
     confirmHold,
     releaseHold,
     createHold,
+    paymentOpen,
+    setPaymentOpen,
     token,
     bookingShowtimes,
     setQrBookingID,
@@ -108,7 +113,7 @@ export default function AppView(props: AppViewProps) {
         <a className="brand" href="#top" aria-label="Reelhouse home"><span className="brand-mark">R</span><span>reelhouse<span className="brand-period">.</span></span></a>
         <nav className="main-nav"><a className="active" href="#films">Now showing</a><a href="#how-it-works">How it works</a></nav>
         <div className="top-actions">
-          {user ? <button className="account-button" onClick={() => setAccountOpen((open) => !open)}><span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span><span className="account-name">{user.name}</span><span className="chevron">⌄</span></button> : <button className="button button-outline button-small" onClick={() => { setAuthMode('login'); setAuthOpen(true) }}>Sign in <span>↗</span></button>}
+          {user ? <button className="account-button" onClick={() => setAccountOpen((open) => !open)}><span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span><span className="account-name">{user.name}</span><span className="chevron" aria-hidden="true" /></button> : <button className="button button-outline button-small" onClick={() => { setAuthMode('login'); setAuthOpen(true) }}>Sign in <span>↗</span></button>}
           {accountOpen && user && <div className="account-menu"><strong>{user.email || user.name}</strong><button onClick={() => { setAccountOpen(false); document.getElementById('my-bookings')?.scrollIntoView({ behavior: 'smooth' }) }}>My bookings <span>{bookings.length}</span></button><button className="signout" onClick={signOut}>Sign out</button></div>}
         </div>
       </header>
@@ -144,8 +149,8 @@ export default function AppView(props: AppViewProps) {
             <aside className="order-card"><div className="order-top"><span className="selected-kicker">YOUR EVENING</span><span className="order-mark">✳</span></div><h3>{selectedMovie.title}</h3><p className="order-time">{selectedShowtime ? `${formatDay(selectedShowtime.starts_at)} · ${formatTime(selectedShowtime.starts_at)}` : 'Choose a showtime to begin'}</p><div className="order-divider" />
               {hold ? <><div className="hold-banner"><span className="hold-clock">◷</span><span><strong>Seats held for you</strong><small>Until {new Date(hold.expires_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></span></div><div className="order-row"><span>Seats</span><strong>{holdSeats.map((seat) => `${seat.row_label}${seat.seat_number}`).join(', ') || `${hold.seat_ids.length} selected`}</strong></div><div className="order-row"><span>Tickets</span><strong>{hold.seat_ids.length}</strong></div></> : selectedSeatIDs.length > 0 ? <><div className="order-row"><span>Seats</span><strong>{seats.filter((seat) => selectedSeatIDs.includes(seat.id)).map((seat) => `${seat.row_label}${seat.seat_number}`).join(', ')}</strong></div><div className="order-row"><span>Tickets</span><strong>{selectedSeatIDs.length}</strong></div></> : <div className="order-hint">{selectedShowtime ? 'Pick a seat in the room to add it to your evening.' : 'Your movie night is just a few clicks away.'}</div>}
               <div className="order-divider" /><div className="order-total"><span>Total <small>{(hold?.seat_ids.length ?? selectedSeatIDs.length) || 0} tickets</small></span><strong>{formatMoney(totalPrice)}</strong></div>
-              {hold ? <div className="order-buttons"><button className="button button-primary button-full" disabled={busy} onClick={() => void confirmHold()}>{busy ? 'Confirming…' : 'Confirm booking'} <span>↗</span></button><button className="release-button" disabled={busy} onClick={() => void releaseHold()}>Release seats</button></div> : <button className="button button-primary button-full" disabled={!selectedShowtime || selectedSeatIDs.length === 0 || busy} onClick={() => void createHold()}>{busy ? 'Holding seats…' : token ? 'Hold these seats' : 'Sign in to continue'} <span>↗</span></button>}
-              <p className="order-note">{hold ? 'Your seats are held temporarily while you confirm.' : 'No charge now. Seats are held for a few minutes.'}</p>
+              {user?.role === 'admin' ? <p className="admin-booking-notice">Admin accounts can’t book tickets from the customer site.</p> : hold ? <div className="order-buttons"><button className="button button-primary button-full" disabled={busy} onClick={() => setPaymentOpen(true)}>Continue to payment <span>↗</span></button><button className="release-button" disabled={busy} onClick={() => void releaseHold()}>Release seats</button></div> : <button className="button button-primary button-full" disabled={!selectedShowtime || selectedSeatIDs.length === 0 || busy} onClick={() => void createHold()}>{busy ? 'Holding seats…' : token ? 'Continue to payment' : 'Sign in to continue'} <span>↗</span></button>}
+              {user?.role !== 'admin' && <p className="order-note">{hold ? 'Your seats are held temporarily while you complete the demo checkout.' : 'Seats are held for a few minutes while you complete checkout.'}</p>}
               {lastBookingID && <div className="order-booking-reference"><span>BOOKING ID · SHOW THIS AT CHECK-IN</span><code>{lastBookingID}</code><button onClick={() => void copyBookingID(lastBookingID)}>{copiedBookingID === lastBookingID ? 'Copied ✓' : 'Copy booking ID'}</button></div>}
             </aside>
           </div>
@@ -158,6 +163,7 @@ export default function AppView(props: AppViewProps) {
       <footer className="footer"><a className="brand" href="#top"><span className="brand-mark">R</span><span>reelhouse<span className="brand-period">.</span></span></a><span>Made for nights worth remembering.</span><a className="staff-link" href="/admin">Staff portal ↗</a><span>© {new Date().getFullYear()} REELHOUSE CINEMA</span></footer>
       {authOpen && <AuthDialog mode={authMode} setMode={setAuthMode} onClose={() => setAuthOpen(false)} onAuthenticated={handleAuthenticated} />}
       {qrBookingID && <BookingQRDialog bookingID={qrBookingID} onClose={() => setQrBookingID('')} onCopy={() => void copyBookingID(qrBookingID)} copied={copiedBookingID === qrBookingID} />}
+      {paymentOpen && hold && user?.role !== 'admin' && <PaymentDialog movieTitle={selectedMovie?.title ?? 'Movie tickets'} seatLabels={holdSeats.map((seat) => `${seat.row_label}${seat.seat_number}`)} totalPrice={totalPrice} busy={busy} onFinish={confirmHold} onCancel={async () => { if (await releaseHold()) setPaymentOpen(false) }} />}
     </div>
   )
 }

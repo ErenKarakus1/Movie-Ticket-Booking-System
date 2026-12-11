@@ -18,6 +18,7 @@ function App() {
   const [lastBookingID, setLastBookingID] = useState('')
   const [copiedBookingID, setCopiedBookingID] = useState('')
   const [qrBookingID, setQrBookingID] = useState('')
+  const [paymentOpen, setPaymentOpen] = useState(false)
   const [token, setToken] = useState(() => localStorage.getItem(tokenKey))
   const [authOpen, setAuthOpen] = useState(false)
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
@@ -71,6 +72,7 @@ function App() {
     if (!hold) return
     const timeout = window.setTimeout(() => {
       setHold(null)
+      setPaymentOpen(false)
       setSelectedSeatIDs([])
       setNotice('Your seat hold expired. Choose seats to start again.')
       if (selectedShowtime) void loadSeats(selectedShowtime.id)
@@ -186,6 +188,10 @@ function App() {
 
   async function createHold() {
     if (!selectedShowtime || selectedSeatIDs.length === 0) return
+    if (user?.role === 'admin') {
+      setError('Admin accounts cannot book tickets from the customer site.')
+      return
+    }
     if (!token) { setAuthOpen(true); return }
     setBusy(true); setError(''); setNotice('')
     try {
@@ -194,6 +200,7 @@ function App() {
       }, token)
       setHold(result)
       setSelectedSeatIDs([])
+      setPaymentOpen(true)
       await loadSeats(selectedShowtime.id)
     } catch (err) {
       setError(err instanceof ApiError && err.status === 409 && err.message === 'seat is already held'
@@ -205,10 +212,15 @@ function App() {
 
   async function confirmHold() {
     if (!hold || !token) return
+    if (user?.role === 'admin') {
+      setError('Admin accounts cannot confirm customer bookings.')
+      return
+    }
     setBusy(true); setError(''); setNotice('')
     try {
       const booking = await api<Booking>(`/holds/${hold.hold_id}/confirm`, { method: 'POST' }, token)
       setHold(null)
+      setPaymentOpen(false)
       setSelectedSeatIDs([])
       setLastBookingID(booking.id)
       setNotice('Booking confirmed. Save your booking ID for check-in.')
@@ -220,16 +232,18 @@ function App() {
     } finally { setBusy(false) }
   }
 
-  async function releaseHold() {
-    if (!hold || !token) return
+  async function releaseHold(): Promise<boolean> {
+    if (!hold || !token) return false
     setBusy(true); setError('')
     try {
       await api<void>(`/holds/${hold.hold_id}`, { method: 'DELETE' }, token)
       setHold(null)
+      setPaymentOpen(false)
       setSelectedSeatIDs([])
       setNotice('Your seat hold has been released.')
       if (selectedShowtime) await loadSeats(selectedShowtime.id)
-    } catch (err) { setError(errorMessage(err)) }
+      return true
+    } catch (err) { setError(errorMessage(err)); return false }
     finally { setBusy(false) }
   }
 
@@ -316,6 +330,8 @@ function App() {
       bookingShowtimes={bookingShowtimes}
       setQrBookingID={setQrBookingID}
       qrBookingID={qrBookingID}
+      paymentOpen={paymentOpen}
+      setPaymentOpen={setPaymentOpen}
       copyBookingID={copyBookingID}
       handleAuthenticated={handleAuthenticated}
     />
