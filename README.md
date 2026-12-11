@@ -285,6 +285,12 @@ docker compose exec postgres psql -U postgres -d auth_service \
   -c "UPDATE users SET role = 'admin' WHERE email = 'admin@example.com';"
 ```
 
+PowerShell:
+
+```powershell
+docker compose exec postgres psql -U postgres -d auth_service -c "UPDATE users SET role = 'admin' WHERE email = 'admin@example.com';"
+```
+
 ### 3. Run services manually (optional)
 
 For local development without containers, install Go 1.26 or later, PostgreSQL, and Redis, then follow these steps.
@@ -520,6 +526,13 @@ E2E_TICKET_DATABASE_URL='postgres://ticket_service:ticket_dev_password@127.0.0.1
 go test -v
 ```
 
+After the test, clear the database-name overrides and recreate the stack to use the regular development databases:
+
+```bash
+unset AUTH_DB_NAME MOVIE_DB_NAME TICKET_DB_NAME
+docker compose up --build -d
+```
+
 The E2E test skips when the gateway URL or database URLs are missing. It creates temporary user accounts (promoting one directly in the auth database), runs the booking flow, and removes created records during cleanup. Keep the test database names selected above while the stack is running. To stop the stack after the test while preserving its volumes, run `docker compose down`. For an older shared-database setup, `E2E_DATABASE_URL` can still be used as a fallback for all three connections.
 
 The commands above use Bash syntax. In PowerShell, choose the test database names and start Compose from the repository root, then set the E2E connection URLs:
@@ -536,6 +549,13 @@ $env:E2E_MOVIE_DATABASE_URL = "postgres://movie_service:movie_dev_password@127.0
 $env:E2E_TICKET_DATABASE_URL = "postgres://ticket_service:ticket_dev_password@127.0.0.1:5433/ticket_service_test?sslmode=disable"
 cd tests/e2e
 go test -v
+```
+
+After the test, clear the database-name overrides and recreate the stack to use the regular development databases:
+
+```powershell
+Remove-Item Env:AUTH_DB_NAME, Env:MOVIE_DB_NAME, Env:TICKET_DB_NAME
+docker compose up --build -d
 ```
 
 ## Security Notes
