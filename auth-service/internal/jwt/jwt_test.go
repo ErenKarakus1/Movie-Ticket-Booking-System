@@ -45,3 +45,32 @@ func TestGenerateTokenContainsUserClaimsAndExpires(t *testing.T) {
 		t.Fatal("token should not verify with a different secret")
 	}
 }
+
+func TestGenerateTokenContainsRegisteredName(t *testing.T) {
+	user := models.User{
+		ID:    uuid.New(),
+		Name:  "Eren Karakuş",
+		Role:  "user",
+		Email: "eren@example.com",
+	}
+
+	tokenString, err := GenerateToken("test-secret", user)
+	if err != nil {
+		t.Fatalf("GenerateToken() error = %v", err)
+	}
+
+	parsed, err := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
+		return []byte("test-secret"), nil
+	})
+	if err != nil {
+		t.Fatalf("jwt.Parse() error = %v", err)
+	}
+
+	claims, ok := parsed.Claims.(jwt.MapClaims)
+	if !ok || !parsed.Valid {
+		t.Fatal("generated token should have valid map claims")
+	}
+	if claims["name"] != user.Name {
+		t.Fatalf("name claim = %v, want %q", claims["name"], user.Name)
+	}
+}
