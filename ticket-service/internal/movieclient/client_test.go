@@ -26,3 +26,20 @@ func TestGetShowtimeReturnsNotFoundFor404(t *testing.T) {
 		t.Fatalf("GetShowtime() error = %v, want %v", err, ErrShowtimeNotFound)
 	}
 }
+
+func TestGetShowtimeReturnsUnavailableForUpstreamError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	client, err := New(server.URL)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+
+	_, err = client.GetShowtime(context.Background(), uuid.New())
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("GetShowtime() error = %v, want %v", err, ErrUnavailable)
+	}
+}
