@@ -16,6 +16,7 @@ function App() {
   const [bookings, setBookings] = useState<Booking[]>([])
   const [bookingShowtimes, setBookingShowtimes] = useState<Record<string, Showtime>>({})
   const [lastBookingID, setLastBookingID] = useState('')
+  const [orderBookingID, setOrderBookingID] = useState('')
   const [copiedBookingID, setCopiedBookingID] = useState('')
   const [qrBookingID, setQrBookingID] = useState('')
   const [paymentOpen, setPaymentOpen] = useState(false)
@@ -86,6 +87,7 @@ function App() {
   async function chooseMovie(movie: Movie) {
     if (hold && token) await api<void>(`/holds/${hold.hold_id}`, { method: 'DELETE' }, token).catch(() => undefined)
     setLastBookingID('')
+    setOrderBookingID('')
     setSelectedMovie(movie)
     setSelectedShowtime(null)
     setShowtimes([])
@@ -108,6 +110,7 @@ function App() {
   async function chooseShowtime(showtime: Showtime) {
     if (hold && token) await api<void>(`/holds/${hold.hold_id}`, { method: 'DELETE' }, token).catch(() => undefined)
     setLastBookingID('')
+    setOrderBookingID('')
     setSelectedShowtime(showtime)
     setSelectedSeatIDs([])
     setHold(null)
@@ -184,6 +187,7 @@ function App() {
 
   function toggleSeat(id: string) {
     if (hold) return
+    if (!selectedSeatIDs.includes(id)) setOrderBookingID('')
     setSelectedSeatIDs((current) => current.includes(id) ? current.filter((seatID) => seatID !== id) : [...current, id])
   }
 
@@ -224,6 +228,7 @@ function App() {
       setPaymentOpen(false)
       setSelectedSeatIDs([])
       setLastBookingID(booking.id)
+      setOrderBookingID(booking.id)
       setNotice('Booking confirmed. Save your booking ID for check-in.')
       if (selectedShowtime) await loadSeats(selectedShowtime.id)
       await loadBookings(token)
@@ -302,6 +307,7 @@ function App() {
       notice={notice}
       setNotice={setNotice}
       lastBookingID={lastBookingID}
+      orderBookingID={orderBookingID}
       setLastBookingID={setLastBookingID}
       copiedBookingID={copiedBookingID}
       loadingMovies={loadingMovies}

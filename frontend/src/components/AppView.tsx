@@ -24,6 +24,7 @@ type AppViewProps = {
   notice: string
   setNotice: Dispatch<SetStateAction<string>>
   lastBookingID: string
+  orderBookingID: string
   setLastBookingID: Dispatch<SetStateAction<string>>
   copiedBookingID: string
   loadingMovies: boolean
@@ -75,6 +76,7 @@ export default function AppView(props: AppViewProps) {
     notice,
     setNotice,
     lastBookingID,
+    orderBookingID,
     setLastBookingID,
     copiedBookingID,
     loadingMovies,
@@ -171,7 +173,7 @@ export default function AppView(props: AppViewProps) {
               <div className="order-divider" /><div className="order-total"><span>Total <small>{(hold?.seat_ids.length ?? selectedSeatIDs.length) || 0} tickets</small></span><strong>{formatMoney(totalPrice)}</strong></div>
               {user?.role === 'admin' ? <p className="admin-booking-notice">Admin accounts can’t book tickets from the customer site.</p> : hold ? <div className="order-buttons"><button className="button button-primary button-full" disabled={busy} onClick={() => setPaymentOpen(true)}>Continue to payment <span>↗</span></button><button className="release-button" disabled={busy} onClick={() => void releaseHold()}>Release seats</button></div> : <button className="button button-primary button-full" disabled={!selectedShowtime || selectedSeatIDs.length === 0 || busy} onClick={() => void createHold()}>{busy ? 'Holding seats…' : token ? 'Continue to payment' : 'Sign in to continue'} <span>↗</span></button>}
               {user?.role !== 'admin' && <p className="order-note">{hold ? 'Your seats are held temporarily while you complete the demo checkout.' : 'Seats are held for a few minutes while you complete checkout.'}</p>}
-              {lastBookingID && <div className="order-booking-reference"><span>BOOKING ID · SHOW THIS AT CHECK-IN</span><code>{lastBookingID}</code><div className="order-booking-actions"><button onClick={() => void copyBookingID(lastBookingID)}>{copiedBookingID === lastBookingID ? 'Copied ✓' : 'Copy booking ID'}</button><button onClick={() => setQrBookingID(lastBookingID)}>Show QR</button></div></div>}
+              {orderBookingID && <div className="order-booking-reference"><span>BOOKING ID · SHOW THIS AT CHECK-IN</span><code>{orderBookingID}</code><div className="order-booking-actions"><button onClick={() => void copyBookingID(orderBookingID)}>{copiedBookingID === orderBookingID ? 'Copied ✓' : 'Copy booking ID'}</button><button onClick={() => setQrBookingID(orderBookingID)}>Show QR</button></div></div>}
             </aside>
           </div>
         </section>}
