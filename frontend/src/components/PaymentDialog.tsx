@@ -1,20 +1,32 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { formatMoney } from '../utils/format'
 
 type PaymentDialogProps = {
   movieTitle: string
   seatLabels: string[]
   totalPrice: number
+  expiresAt: string
   busy: boolean
   onFinish: () => Promise<void>
   onCancel: () => Promise<void>
 }
 
-export default function PaymentDialog({ movieTitle, seatLabels, totalPrice, busy, onFinish, onCancel }: PaymentDialogProps) {
+export default function PaymentDialog({ movieTitle, seatLabels, totalPrice, expiresAt, busy, onFinish, onCancel }: PaymentDialogProps) {
   const [cardNumber, setCardNumber] = useState('')
   const [cardName, setCardName] = useState('')
   const [expiry, setExpiry] = useState('')
   const [securityCode, setSecurityCode] = useState('')
+  const [secondsRemaining, setSecondsRemaining] = useState(() => Math.max(0, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 1000)))
+
+  useEffect(() => {
+    const updateCountdown = () => setSecondsRemaining(Math.max(0, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 1000)))
+    updateCountdown()
+    const interval = window.setInterval(updateCountdown, 1000)
+    return () => window.clearInterval(interval)
+  }, [expiresAt])
+
+  const minutes = Math.floor(secondsRemaining / 60).toString().padStart(2, '0')
+  const seconds = (secondsRemaining % 60).toString().padStart(2, '0')
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -38,6 +50,10 @@ export default function PaymentDialog({ movieTitle, seatLabels, totalPrice, busy
         <span className="payment-kicker">YOUR SEATS ARE ON HOLD</span>
         <h2 id="payment-title">Finish your booking.</h2>
         <p className="payment-copy">Enter any made-up card details to complete this demo checkout. No payment will be taken.</p>
+        <div className={`payment-countdown${secondsRemaining <= 60 ? ' payment-countdown-urgent' : ''}`} role="timer" aria-live="off">
+          <span>Time left to complete your booking</span>
+          <strong>{minutes}:{seconds}</strong>
+        </div>
 
         <div className="payment-summary">
           <div><span>Film</span><strong>{movieTitle}</strong></div>

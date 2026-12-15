@@ -1,4 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react'
+import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import type { Booking, Hold, Movie, Seat, Showtime, User } from '../api'
 import AuthDialog from './AuthDialog'
@@ -107,8 +109,28 @@ export default function AppView(props: AppViewProps) {
     copyBookingID,
     handleAuthenticated,
   } = props
+
+  useEffect(() => {
+    if (!error) return
+    const timeout = window.setTimeout(() => setError((current) => current === error ? '' : current), 5000)
+    return () => window.clearTimeout(timeout)
+  }, [error, setError])
+
+  useEffect(() => {
+    if (!notice) return
+    const timeout = window.setTimeout(() => setNotice((current) => current === notice ? '' : current), 5000)
+    return () => window.clearTimeout(timeout)
+  }, [notice, setNotice])
+
   return (
     <div className="app-shell">
+      {(error || notice) && createPortal(
+        <div className="notice-stack">
+          {error && <div className="notice notice-error" role="alert"><span>!</span>{error}<button aria-label="Dismiss error" onClick={() => setError('')}>×</button></div>}
+          {notice && <div className="notice notice-success" role="status"><span>✓</span>{notice}<button aria-label="Dismiss notice" onClick={() => setNotice('')}>×</button></div>}
+        </div>,
+        document.body,
+      )}
       <header className="topbar">
         <a className="brand" href="#top" aria-label="Reelhouse home"><span className="brand-mark">R</span><span>reelhouse<span className="brand-period">.</span></span></a>
         <nav className="main-nav"><a className="active" href="#films">Now showing</a><a href="#how-it-works">How it works</a></nav>
@@ -127,8 +149,6 @@ export default function AppView(props: AppViewProps) {
 
         <section className="films-section section-wrap" id="films">
           <div className="section-heading"><div><div className="eyebrow dark-eyebrow"><span className="eyebrow-line" /> ON THE BIG SCREEN</div><h2>Now <em>showing</em></h2></div><div className="section-side">A good story is closer than you think.<span>✳</span></div></div>
-          {error && <div className="notice notice-error" role="alert"><span>!</span>{error}<button aria-label="Dismiss error" onClick={() => setError('')}>×</button></div>}
-          {notice && <div className="notice notice-success" role="status"><span>✓</span>{notice}<button aria-label="Dismiss notice" onClick={() => setNotice('')}>×</button></div>}
           {lastBookingID && <div className="booking-receipt"><QRCodeSVG value={lastBookingID} size={78} level="M" bgColor="#ffffff" fgColor="#17171b" aria-label={`QR code for booking ${lastBookingID}`} /><div className="receipt-icon">✓</div><div className="receipt-copy"><span>BOOKING CONFIRMED · KEEP THIS ID</span><strong>{lastBookingID}</strong><small>Show this QR code or ID to staff when you arrive.</small></div><button className="copy-booking-id" onClick={() => void copyBookingID(lastBookingID)}>{copiedBookingID === lastBookingID ? 'Copied ✓' : 'Copy ID ↗'}</button><button className="receipt-dismiss" aria-label="Dismiss booking ID" onClick={() => setLastBookingID('')}>×</button></div>}
           {loadingMovies ? <div className="empty-state"><div className="loader" /><p>Finding what’s on…</p></div> : movies.length === 0 ? <div className="empty-state"><span className="empty-spark">✳</span><h3>The screen is quiet for now.</h3><p>There aren’t any films listed yet. Check back soon.</p><button className="text-button" onClick={() => void loadMovies()}>Refresh films <span>↻</span></button></div> : <div className="movie-grid">{movies.map((movie, index) => <article className={`movie-card ${selectedMovie?.id === movie.id ? 'movie-card-selected' : ''}`} key={movie.id}>
             <button className={`movie-poster ${posterStyles[index % posterStyles.length]}`} onClick={() => void chooseMovie(movie)} aria-label={`Choose ${movie.title}`}><span className="poster-grain" /><span className="poster-number">FILM NO. {String(index + 1).padStart(2, '0')}</span><span className="poster-orbit" /><span className="poster-monogram">{movie.title.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span><span className="poster-title">{movie.title}</span><span className="poster-bottom">REELHOUSE PICTURES <span>✳</span></span><span className="poster-arrow">↗</span></button>
@@ -151,7 +171,7 @@ export default function AppView(props: AppViewProps) {
               <div className="order-divider" /><div className="order-total"><span>Total <small>{(hold?.seat_ids.length ?? selectedSeatIDs.length) || 0} tickets</small></span><strong>{formatMoney(totalPrice)}</strong></div>
               {user?.role === 'admin' ? <p className="admin-booking-notice">Admin accounts can’t book tickets from the customer site.</p> : hold ? <div className="order-buttons"><button className="button button-primary button-full" disabled={busy} onClick={() => setPaymentOpen(true)}>Continue to payment <span>↗</span></button><button className="release-button" disabled={busy} onClick={() => void releaseHold()}>Release seats</button></div> : <button className="button button-primary button-full" disabled={!selectedShowtime || selectedSeatIDs.length === 0 || busy} onClick={() => void createHold()}>{busy ? 'Holding seats…' : token ? 'Continue to payment' : 'Sign in to continue'} <span>↗</span></button>}
               {user?.role !== 'admin' && <p className="order-note">{hold ? 'Your seats are held temporarily while you complete the demo checkout.' : 'Seats are held for a few minutes while you complete checkout.'}</p>}
-              {lastBookingID && <div className="order-booking-reference"><span>BOOKING ID · SHOW THIS AT CHECK-IN</span><code>{lastBookingID}</code><button onClick={() => void copyBookingID(lastBookingID)}>{copiedBookingID === lastBookingID ? 'Copied ✓' : 'Copy booking ID'}</button></div>}
+              {lastBookingID && <div className="order-booking-reference"><span>BOOKING ID · SHOW THIS AT CHECK-IN</span><code>{lastBookingID}</code><div className="order-booking-actions"><button onClick={() => void copyBookingID(lastBookingID)}>{copiedBookingID === lastBookingID ? 'Copied ✓' : 'Copy booking ID'}</button><button onClick={() => setQrBookingID(lastBookingID)}>Show QR</button></div></div>}
             </aside>
           </div>
         </section>}
@@ -163,7 +183,7 @@ export default function AppView(props: AppViewProps) {
       <footer className="footer"><a className="brand" href="#top"><span className="brand-mark">R</span><span>reelhouse<span className="brand-period">.</span></span></a><span>Made for nights worth remembering.</span><a className="staff-link" href="/admin">Staff portal ↗</a><span>© {new Date().getFullYear()} REELHOUSE CINEMA</span></footer>
       {authOpen && <AuthDialog mode={authMode} setMode={setAuthMode} onClose={() => setAuthOpen(false)} onAuthenticated={handleAuthenticated} />}
       {qrBookingID && <BookingQRDialog bookingID={qrBookingID} onClose={() => setQrBookingID('')} onCopy={() => void copyBookingID(qrBookingID)} copied={copiedBookingID === qrBookingID} />}
-      {paymentOpen && hold && user?.role !== 'admin' && <PaymentDialog movieTitle={selectedMovie?.title ?? 'Movie tickets'} seatLabels={holdSeats.map((seat) => `${seat.row_label}${seat.seat_number}`)} totalPrice={totalPrice} busy={busy} onFinish={confirmHold} onCancel={async () => { if (await releaseHold()) setPaymentOpen(false) }} />}
+      {paymentOpen && hold && user?.role !== 'admin' && <PaymentDialog movieTitle={selectedMovie?.title ?? 'Movie tickets'} seatLabels={holdSeats.map((seat) => `${seat.row_label}${seat.seat_number}`)} totalPrice={totalPrice} expiresAt={hold.expires_at} busy={busy} onFinish={confirmHold} onCancel={async () => { if (await releaseHold()) setPaymentOpen(false) }} />}
     </div>
   )
 }

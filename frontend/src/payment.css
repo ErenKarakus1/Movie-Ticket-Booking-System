@@ -6,6 +6,10 @@
 .payment-kicker{font-size:12px;font-weight:700;letter-spacing:.14em;color:#7152df}
 .payment-modal h2{font:600 34px/1.1 Manrope,sans-serif;letter-spacing:-.06em;margin:9px 0}
 .payment-copy{font-size:15px;line-height:1.55;color:#817d86;margin:0 0 19px}
+.payment-countdown{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;margin:0 0 16px;background:#eeece8;color:#514d56;font-size:13px}
+.payment-countdown strong{font-variant-numeric:tabular-nums;font-size:18px;color:#202026}
+.payment-countdown-urgent{background:#fff0ed;color:#9c3934}
+.payment-countdown-urgent strong{color:#9c3934}
 .payment-summary{background:#eeece8;padding:13px 15px;margin-bottom:19px}
 .payment-summary>div{display:flex;justify-content:space-between;gap:14px;padding:7px 0;font-size:14px}
 .payment-summary span{color:#817d86}
