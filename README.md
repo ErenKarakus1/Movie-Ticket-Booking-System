@@ -82,7 +82,7 @@ sequenceDiagram
     Redis-->>Ticket: Hold ID and expiry
     Ticket-->>User: Hold details
 
-    Note over User: The browser shows a demo checkout; fake card details are not sent to a service
+    Note over User,Gateway: The browser shows demo checkout. Fake card details stay in the browser.
     alt Finish demo checkout
         User->>Gateway: POST /holds/:id/confirm
         Gateway->>Ticket: Forward authenticated confirmation
