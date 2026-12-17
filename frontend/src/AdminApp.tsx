@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, readTokenUser, type Movie, type Showtime } from './api'
+import { errorMessage } from './utils/format'
 
 type Auditorium = { id: string; name: string; created_at: string }
 type Panel = 'overview' | 'movies' | 'showtimes' | 'auditoriums' | 'checkin'
@@ -235,7 +236,7 @@ function ShowtimeList({ showtimes, movies, auditoriums }: { showtimes: Showtime[
   return <div className="admin-record-list">{showtimes.map((showtime) => <article className="admin-showtime-record" key={showtime.id}><div className="showtime-date-block"><strong>{new Date(showtime.starts_at).toLocaleDateString('en', { day: '2-digit' })}</strong><span>{new Date(showtime.starts_at).toLocaleDateString('en', { month: 'short' }).toUpperCase()}</span></div><div className="showtime-record-info"><strong>{movies.find((movie) => movie.id === showtime.movie_id)?.title ?? 'Film'}</strong><small>{new Date(showtime.starts_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · {auditoriums.find((room) => room.id === showtime.auditorium_id)?.name ?? 'Auditorium'}</small></div><strong className="showtime-record-price">{money(showtime.price_cents)}</strong></article>)}</div>
 }
 
-function messageOf(err: unknown) { return err instanceof Error ? err.message : 'Something went wrong. Please try again.' }
+function messageOf(err: unknown) { return errorMessage(err) }
 function money(cents: number) { return new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(cents / 100) }
 function dateOnly(value: string) { return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(value)) }
 function dateYear(value: string) { return new Date(value).getFullYear() }
