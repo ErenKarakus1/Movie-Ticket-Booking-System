@@ -502,7 +502,16 @@ go -C ticket-service test ./...
 go -C api-gateway test ./...
 ```
 
-The unit tests cover registration and login validation, password hashing, JWT generation and validation, movie and ticket validation, movie service object generation, repository handling of the generated PostgreSQL seat constraint, user/admin middleware, and gateway JWT rejection and trusted identity-header behavior.
+The Go tests cover registration and login validation, password hashing, JWT generation and validation, movie and ticket validation, movie service object generation, repository handling of the generated PostgreSQL seat constraint, user/admin middleware, and gateway JWT rejection and trusted identity-header behavior. Ticket-service tests also include Redis integration coverage for hold expiry, owner-only release, and two users racing to hold the same seat.
+
+The Redis hold tests use `REDIS_TEST_URL` when set; otherwise they connect to `redis://127.0.0.1:6380/15`. They skip if Redis is unavailable. To run them, start the Compose Redis service and run the ticket service tests:
+
+```bash
+docker compose up -d redis
+go -C ticket-service test -count=1 ./internal/services
+```
+
+Use a dedicated test Redis instance. The tests use unique keys and do not flush the selected database. Set `REDIS_TEST_URL` to override the default connection URL.
 
 The opt-in end-to-end test creates temporary admin and user accounts, then creates a movie, auditorium, seat, and showtime through the gateway. It checks rejected registration and login requests, unauthenticated admin access, an invalid movie ID, and an overlapping showtime. It races two users to hold the same seat and verifies that exactly one succeeds, then checks the hold and booking confirmation. A second confirmation for that already-booked seat must return `409 Conflict`. The test also checks seat status and booking lookup, then verifies that users cannot redeem tickets, admins can redeem a booking once, repeated redemption is rejected, and the booking status changes from `not_checked` to `checked`.
 
