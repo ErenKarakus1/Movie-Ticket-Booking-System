@@ -504,7 +504,7 @@ go -C api-gateway test ./...
 
 The Go tests cover registration and login validation, password hashing, JWT generation and validation, movie and ticket validation, movie service object generation, repository handling of the generated PostgreSQL seat constraint, user/admin middleware, and gateway JWT rejection and trusted identity-header behavior. Ticket-service tests also include Redis integration coverage for hold expiry, owner-only release, and two users racing to hold the same seat.
 
-The frontend unit tests cover the shared error-message formatter used by the customer and admin interfaces. Run them from the frontend directory:
+The frontend unit tests cover the shared error-message formatter and API request wrapper, including response and error handling. Run them from the frontend directory:
 
 ```bash
 cd frontend
