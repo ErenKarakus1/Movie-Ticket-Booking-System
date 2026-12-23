@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api } from './api'
+import { ApiError, api, readTokenUser } from './api'
 
 const fetchMock = vi.fn<typeof fetch>()
 
@@ -30,6 +30,18 @@ describe('api', () => {
     const headers = new Headers(options?.headers)
     expect(headers.get('Content-Type')).toBe('application/json')
     expect(headers.get('Authorization')).toBe('Bearer test-token')
+  })
+
+  it('preserves custom headers and omits auth headers when no token is provided', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify([]), { status: 200 }))
+
+    await api('/movies', { headers: { 'X-Request-ID': 'request-1' } })
+
+    const [, options] = fetchMock.mock.calls[0]
+    const headers = new Headers(options?.headers)
+    expect(headers.get('X-Request-ID')).toBe('request-1')
+    expect(headers.has('Authorization')).toBe(false)
+    expect(headers.has('Content-Type')).toBe(false)
   })
 
   it('returns undefined for a 204 response', async () => {
@@ -74,5 +86,42 @@ describe('api', () => {
     } catch (error) {
       expect(error).toBeInstanceOf(ApiError)
     }
+  })
+})
+
+describe('readTokenUser', () => {
+  function tokenWithClaims(claims: Record<string, unknown>) {
+    const payload = btoa(JSON.stringify(claims)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')
+    return `header.${payload}.signature`
+  }
+
+  it('reads the user identity and role from token claims', () => {
+    const token = tokenWithClaims({ id: 'user-1', name: 'Alex Morgan', email: 'alex@example.com', role: 'admin' })
+
+    expect(readTokenUser(token)).toEqual({
+      id: 'user-1',
+      name: 'Alex Morgan',
+      email: 'alex@example.com',
+      role: 'admin',
+    })
+  })
+
+  it('uses defaults for optional user claims', () => {
+    expect(readTokenUser(tokenWithClaims({ id: 'user-2' }))).toEqual({
+      id: 'user-2',
+      name: 'Moviegoer',
+      email: '',
+      role: 'user',
+    })
+  })
+
+  it('rejects token payloads without a string user ID', () => {
+    expect(readTokenUser(tokenWithClaims({ name: 'Alex' }))).toBeNull()
+    expect(readTokenUser(tokenWithClaims({ id: 12 }))).toBeNull()
+  })
+
+  it('returns null for malformed tokens', () => {
+    expect(readTokenUser('not-a-token')).toBeNull()
+    expect(readTokenUser('header.not-json.signature')).toBeNull()
   })
 })
