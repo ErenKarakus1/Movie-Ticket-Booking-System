@@ -167,6 +167,10 @@ func AddShowtimeHandler(pool *pgxpool.Pool) gin.HandlerFunc {
 				ctx.JSON(http.StatusConflict, gin.H{"error": "this time conflicts with another showtime in the auditorium"})
 				return
 			}
+			if errors.Is(err, services.ErrShowtimeBeforeRelease) {
+				ctx.JSON(http.StatusConflict, gin.H{"error": "showtime must be on or after movie release date"})
+				return
+			}
 			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 			return
 		}

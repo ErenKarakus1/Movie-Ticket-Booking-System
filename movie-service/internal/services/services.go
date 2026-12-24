@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+var ErrShowtimeBeforeRelease = errors.New("showtime must be on or after movie release date")
+
 func generateMovieID(req models.AddMovieRequest) (models.Movie, error) {
 	date, err := time.Parse("2006-01-02", req.ReleaseDate)
 	if err != nil {
@@ -103,6 +105,13 @@ func AddShowtime(ctx context.Context, pool *pgxpool.Pool, req models.AddShowtime
 			return models.Showtime{}, err
 		}
 		return models.Showtime{}, errors.New("internal server error")
+	}
+
+	showtimeDate := req.StartsAt.UTC().Format(time.DateOnly)
+	releaseDate := movie.ReleaseDate.UTC().Format(time.DateOnly)
+
+	if showtimeDate < releaseDate {
+		return models.Showtime{}, ErrShowtimeBeforeRelease
 	}
 	_, err = repository.GetAuditoriumByID(ctx, pool, req.AuditoriumID)
 	if err != nil {

@@ -183,7 +183,7 @@ function AdminApp() {
     try {
       const { movie_id, auditorium_id, starts_at, price } = schedule
       await api<Showtime>(`/movies/${movie_id}/showtimes`, { method: 'POST', body: JSON.stringify({
-        auditorium_id, starts_at: new Date(starts_at).toISOString(), price_cents: Math.round(Number(price) * 100),
+        auditorium_id, starts_at: `${starts_at}:00Z`, price_cents: Math.round(Number(price) * 100),
       }) }, token)
       const movieTitle = movies.find((movie) => movie.id === movie_id)?.title ?? 'The film'
       setMessage(`A showtime for ${movieTitle} has been scheduled.`)
