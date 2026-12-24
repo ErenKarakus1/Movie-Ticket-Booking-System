@@ -74,7 +74,9 @@ export async function api<T>(path: string, options: RequestInit = {}, token?: st
 export function readTokenUser(token: string): User | null {
   try {
     const encoded = token.split('.')[1]
-    const claims = JSON.parse(atob(encoded.replace(/-/g, '+').replace(/_/g, '/'))) as Record<string, unknown>
+    const binaryPayload = atob(encoded.replace(/-/g, '+').replace(/_/g, '/'))
+    const payloadBytes = Uint8Array.from(binaryPayload, (character) => character.charCodeAt(0))
+    const claims = JSON.parse(new TextDecoder().decode(payloadBytes)) as Record<string, unknown>
     if (typeof claims.id !== 'string') return null
     return {
       id: claims.id,

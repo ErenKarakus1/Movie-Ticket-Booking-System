@@ -91,7 +91,9 @@ describe('api', () => {
 
 describe('readTokenUser', () => {
   function tokenWithClaims(claims: Record<string, unknown>) {
-    const payload = btoa(JSON.stringify(claims)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')
+    const bytes = new TextEncoder().encode(JSON.stringify(claims))
+    const binaryPayload = Array.from(bytes, (byte) => String.fromCharCode(byte)).join('')
+    const payload = btoa(binaryPayload).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')
     return `header.${payload}.signature`
   }
 
@@ -109,6 +111,24 @@ describe('readTokenUser', () => {
   it('uses defaults for optional user claims', () => {
     expect(readTokenUser(tokenWithClaims({ id: 'user-2' }))).toEqual({
       id: 'user-2',
+      name: 'Moviegoer',
+      email: '',
+      role: 'user',
+    })
+  })
+
+  it('decodes Unicode user claims', () => {
+    expect(readTokenUser(tokenWithClaims({ id: 'user-3', name: 'Eren Karakuş', email: 'eren@example.com' }))).toEqual({
+      id: 'user-3',
+      name: 'Eren Karakuş',
+      email: 'eren@example.com',
+      role: 'user',
+    })
+  })
+
+  it('uses defaults when optional claims have unexpected types', () => {
+    expect(readTokenUser(tokenWithClaims({ id: 'user-4', name: 42, email: null, role: false }))).toEqual({
+      id: 'user-4',
       name: 'Moviegoer',
       email: '',
       role: 'user',
