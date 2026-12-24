@@ -425,7 +425,7 @@ In Docker Compose, use the frontend origin `http://localhost:3000`; it proxies A
 | `GET` | `/bookings/:id` | Get one of the authenticated user's bookings |
 | `GET` | `/users/me/bookings` | List the authenticated user's bookings |
 
-Movie creation and update requests use `release_date` in `YYYY-MM-DD` format. Showtime creation uses an RFC 3339 `starts_at` timestamp and an integer `price_cents`; the service calculates `ends_at` from the movie duration and rejects auditorium schedule conflicts. For example:
+Movie creation and update requests use `release_date` in `YYYY-MM-DD` format. Showtime creation uses an RFC 3339 `starts_at` timestamp and an integer `price_cents`; timestamps are interpreted in UTC. The showtime's UTC calendar date must be on or after the movie's release date. The service calculates `ends_at` from the movie duration and rejects auditorium schedule conflicts. For example:
 
 ```json
 {
