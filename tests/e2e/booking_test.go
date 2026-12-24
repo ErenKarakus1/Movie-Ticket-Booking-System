@@ -122,7 +122,7 @@ func TestBookingFlowAndRejectedRequests(t *testing.T) {
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
 	adminEmail := "e2e-admin-" + suffix + "@example.com"
 	adminPassword := "ValidAdminPass123"
-	var movieID, auditoriumID, showtimeID, bookingID, testAdminID string
+	var movieID, releaseValidationMovieID, auditoriumID, showtimeID, bookingID, testAdminID string
 	var testUserIDs []string
 	var seatIDs []string
 	var holdID, userToken string
@@ -152,6 +152,9 @@ func TestBookingFlowAndRejectedRequests(t *testing.T) {
 		}
 		if movieID != "" {
 			_, _ = movieDB.Exec(ctx, "DELETE FROM movies WHERE id = $1", movieID)
+		}
+		if releaseValidationMovieID != "" {
+			_, _ = movieDB.Exec(ctx, "DELETE FROM movies WHERE id = $1", releaseValidationMovieID)
 		}
 		for _, testUserID := range testUserIDs {
 			_, _ = authDB.Exec(ctx, "DELETE FROM users WHERE id = $1", testUserID)
@@ -197,6 +200,20 @@ func TestBookingFlowAndRejectedRequests(t *testing.T) {
 	}
 	movieID = movie.ID
 
+	// A future showtime before its movie's release date must be rejected by the API.
+	releaseDate := time.Now().UTC().AddDate(0, 0, 2).Format(time.DateOnly)
+	var releaseValidationMovie struct {
+		ID string `json:"id"`
+	}
+	releaseValidationCreated := request(http.MethodPost, "/movies", loginBody.Token, map[string]any{
+		"title": "E2E release check " + suffix, "description": "Integration test screening", "duration_minutes": 90, "release_date": releaseDate,
+	})
+	assertStatus(releaseValidationCreated, http.StatusCreated, "create movie for release-date check")
+	decode(releaseValidationCreated.body, &releaseValidationMovie)
+	if releaseValidationMovie.ID == "" {
+		t.Fatalf("release-validation movie response has no id: %s", releaseValidationCreated.body)
+	}
+	releaseValidationMovieID = releaseValidationMovie.ID
 	var auditorium struct {
 		ID string `json:"id"`
 	}
@@ -207,6 +224,14 @@ func TestBookingFlowAndRejectedRequests(t *testing.T) {
 		t.Fatalf("auditorium response has no id: %s", created.body)
 	}
 	auditoriumID = auditorium.ID
+
+	beforeRelease := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second)
+	beforeReleaseShowtime := request(http.MethodPost, "/movies/"+releaseValidationMovie.ID+"/showtimes", loginBody.Token, map[string]any{
+		"auditorium_id": auditorium.ID,
+		"starts_at":     beforeRelease.Format(time.RFC3339),
+		"price_cents":   1200,
+	})
+	assertStatus(beforeReleaseShowtime, http.StatusConflict, "reject showtime before movie release date")
 
 	seats := request(http.MethodPost, "/auditoriums/"+auditorium.ID+"/seats", loginBody.Token, []map[string]any{{"row_label": "E2E" + suffix, "seat_number": 1}})
 	assertStatus(seats, http.StatusCreated, "create test seat")
